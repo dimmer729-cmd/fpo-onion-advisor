@@ -1,0 +1,20 @@
+{
+  "name": "fpo-onion-advisor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WhatsApp + Claude advisory agent for an onion FPO: n8n workflows, prompts, sheet templates and tests",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "check": "node scripts/build.js --check",
+    "test": "node --test test/*.test.js",
+    "simulate": "node scripts/simulate.js",
+    "simulate:replies": "node scripts/simulate.js --replies",
+    "templates": "node scripts/create-whatsapp-templates.js",
+    "e2e": "node scripts/e2e-n8n.js",
+    "credentials": "node scripts/make-credentials.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

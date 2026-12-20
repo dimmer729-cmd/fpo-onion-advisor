@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "farmer_id": { "type": "string" },
+    "action": { "type": "string", "enum": ["HOLD", "SELL", "FARM_ALERT"] },
+    "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+    "suggested_sell_qty_tonnes": { "type": "number" },
+    "aggregation_alert": { "type": "boolean" },
+    "reasoning_en": { "type": "string" },
+    "whatsapp_hi": { "type": "string" },
+    "data_gaps": { "type": "array", "items": { "type": "string" } }
+  },
+  "required": [
+    "farmer_id",
+    "action",
+    "priority",
+    "suggested_sell_qty_tonnes",
+    "aggregation_alert",
+    "reasoning_en",
+    "whatsapp_hi",
+    "data_gaps"
+  ],
+  "additionalProperties": false
+}

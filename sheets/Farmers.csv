@@ -1,0 +1,4 @@
+farmer_id,name,phone_e164,village,lat,lon,land_acres,variety,seed_source,irrigation_type,soil_type,nursery_sowing_date,transplant_date,crop_status,crop_stage_override,stored_qty_tonnes,storage_type,storage_start_date,target_sell_price_rs_qtl,min_acceptable_price_rs_qtl,last_advisory_date,last_action,recent_advisories,last_inbound_at,qa_date,qa_count,opt_in,active,notes
+F001,रमेश पाटील,919876543210,Niphad,,,2.5,Bhima Shakti,NHRDF,drip,medium black,,,STORED,,8,ventilated_chawl,2026-05-10,2600,2000,,,,,,,Y,Y,sample row - replace
+F002,सुनीता जाधव,919876543211,Pimpalgaon,,,3,Bhima Super,FPO,flood,black,2026-09-15,2026-10-31,IN_FIELD,,0,,,2400,1800,,,,,,,Y,Y,sample row - replace
+F003,Ganesh Shinde,919876543212,Lasalgaon,,,4,N-2-4-1,own,sprinkler,medium black,,,STORED,,30,ventilated_chawl,2026-07-20,2300,1900,,,,,,,Y,Y,sample row - replace

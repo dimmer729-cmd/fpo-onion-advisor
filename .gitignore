@@ -1,0 +1,5 @@
+node_modules/
+out/
+.env
+config/settings.json
+n8n/credentials/*.local.json

@@ -1,0 +1,46 @@
+# Self-hosted n8n with automatic HTTPS (Meta only calls HTTPS webhooks).
+#
+#   cp .env.example .env      # set DOMAIN, N8N_ENCRYPTION_KEY, ...
+#   docker compose up -d
+#
+# Point your domain's DNS A record at this server first; Caddy then gets a
+# Let's Encrypt certificate automatically. Ports 80 and 443 must be open.
+services:
+  n8n:
+    image: n8nio/n8n:2.50.16
+    restart: unless-stopped
+    environment:
+      - N8N_HOST=${DOMAIN}
+      - N8N_PROTOCOL=https
+      - N8N_PORT=5678
+      - WEBHOOK_URL=https://${DOMAIN}/
+      - N8N_PROXY_HOPS=1
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+      - GENERIC_TIMEZONE=Asia/Kolkata
+      - TZ=Asia/Kolkata
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=720
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/files:ro
+    expose:
+      - "5678"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - n8n
+
+volumes:
+  n8n_data:
+  caddy_data:
