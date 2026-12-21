@@ -60,7 +60,19 @@ function loadConfig(env = process.env) {
   return cfg;
 }
 
-/** Problems that stop the app from working, for /api/health. Never includes secret values. */
+/** Problems that stop the web app (/api/advice) from working. Never includes secret values. */
+function webappProblems(env = process.env) {
+  let s;
+  try { s = loadSettings(env).settings; } catch (e) { return [e.message]; }
+  const out = [];
+  if (String(s.AI_PROVIDER || 'gemini').toLowerCase() === 'claude') { if (!env.ANTHROPIC_API_KEY) out.push('ANTHROPIC_API_KEY is not set'); }
+  else if (!env.GEMINI_API_KEY) out.push('GEMINI_API_KEY is not set');
+  if (!env.DATAGOV_API_KEY) out.push('DATAGOV_API_KEY is not set (needed for mandi prices)');
+  if (String(s.WEATHER_PROVIDER).toLowerCase() === 'openweather' && !env.OPENWEATHER_API_KEY) out.push('OPENWEATHER_API_KEY is not set');
+  return out;
+}
+
+/** Problems that stop the WhatsApp features from working. Never includes secret values. */
 function configProblems(env = process.env) {
   const out = [];
   let s;
@@ -87,4 +99,4 @@ function configProblems(env = process.env) {
   return out;
 }
 
-module.exports = { loadSettings, loadConfig, configProblems };
+module.exports = { loadSettings, loadConfig, configProblems, webappProblems };

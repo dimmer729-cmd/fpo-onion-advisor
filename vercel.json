@@ -4,9 +4,5 @@
   "outputDirectory": "public",
   "functions": {
     "api/**/*.mjs": { "maxDuration": 300 }
-  },
-  "crons": [
-    { "path": "/api/cron/daily", "schedule": "0 1 * * *" },
-    { "path": "/api/cron/daily?pass=2", "schedule": "45 1 * * *" }
-  ]
+  }
 }

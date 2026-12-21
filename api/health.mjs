@@ -1,21 +1,21 @@
-// GET /api/health: is everything configured? Lists missing settings and keys
-// by name (never values). Open it in a browser after deploying.
+// GET /api/health: is the web app configured? Lists missing keys by name
+// (never values). The WhatsApp features are optional and reported separately.
 import config from '../server/config.js';
 import web from '../server/vercel.js';
 
 export default {
   async fetch() {
-    const problems = config.configProblems();
+    const problems = config.webappProblems();
     let s = {};
     try { s = config.loadSettings().settings; } catch (e) { /* reported in problems */ }
+    const wa = config.configProblems();
     return web.json({
       ok: problems.length === 0,
       problems,
-      send_mode: s.SEND_MODE,
       ai: s.AI_PROVIDER === 'claude' ? `claude (${s.CLAUDE_MODEL})` : `gemini (${s.GEMINI_MODEL})`,
       weather: s.WEATHER_PROVIDER,
-      signature_check: process.env.WA_APP_SECRET ? 'on' : 'off (set WA_APP_SECRET)',
-      webhook_url: '/api/whatsapp',
+      password_protected: !!process.env.APP_PASSWORD,
+      whatsapp_features: wa.length ? 'not set up (optional)' : 'configured',
     }, problems.length ? 503 : 200);
   },
 };

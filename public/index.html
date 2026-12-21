@@ -1,14 +1,221 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FPO Onion Advisor</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#1d2a1d}code{background:#eef3ea;padding:.1rem .3rem;border-radius:4px}</style></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onion Advisor · प्याज़ सलाह</title>
+<style>
+  :root { --ink:#1f2a1f; --muted:#5d6b5d; --line:#dfe6da; --bg:#f6f8f3; --card:#fff; --green:#2f6b2f; --amber:#a15c00; --red:#b3261e; --blue:#1f5fa8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--green); color:#fff; padding:1.1rem 1rem; }
+  header h1 { margin:0; font-size:1.35rem; }
+  header p { margin:.2rem 0 0; opacity:.9; font-size:.95rem; }
+  main { max-width:56rem; margin:0 auto; padding:1rem; display:grid; gap:1rem; }
+  main > * { min-width:0; }
+  td.nw { white-space:nowrap; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem 1.1rem; }
+  h2 { font-size:1.05rem; margin:0 0 .75rem; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:.75rem 1rem; }
+  label { display:block; font-size:.9rem; color:var(--muted); }
+  label span.hi { font-size:.85rem; }
+  input, select { width:100%; margin-top:.25rem; padding:.55rem .6rem; border:1px solid #c9d3c4; border-radius:8px; font:inherit; background:#fff; }
+  .seg { display:flex; flex-wrap:wrap; gap:.5rem; }
+  .seg label { flex:1 1 10rem; border:1px solid #c9d3c4; border-radius:10px; padding:.6rem .75rem; cursor:pointer; color:var(--ink); background:#fff; }
+  .seg input { width:auto; margin:0 .4rem 0 0; }
+  .seg label:has(input:checked) { border-color:var(--green); box-shadow:0 0 0 2px #2f6b2f33; }
+  .row { display:flex; gap:.6rem; align-items:end; flex-wrap:wrap; }
+  button { font:inherit; border:0; border-radius:10px; padding:.75rem 1.2rem; cursor:pointer; }
+  .primary { background:var(--green); color:#fff; font-weight:600; width:100%; font-size:1.05rem; }
+  .primary:disabled { opacity:.6; cursor:wait; }
+  .ghost { background:#eef3ea; color:var(--ink); padding:.55rem .8rem; }
+  .hidden { display:none !important; }
+  .badge { display:inline-block; padding:.3rem .8rem; border-radius:999px; font-weight:700; color:#fff; letter-spacing:.02em; }
+  .HOLD { background:var(--blue); } .SELL { background:var(--green); } .FARM_ALERT { background:var(--amber); }
+  .msg { white-space:pre-wrap; font-size:1.08rem; background:#f3f7ef; border-radius:10px; padding:.85rem 1rem; margin:.75rem 0; }
+  .muted { color:var(--muted); font-size:.92rem; }
+  .err { color:var(--red); }
+  table { width:100%; border-collapse:collapse; font-size:.93rem; }
+  th, td { text-align:left; padding:.45rem .5rem; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .best td { font-weight:700; }
+  .best td .muted { font-weight:400; }
+  td .muted { font-size:.8rem; }
+  .scroll { overflow-x:auto; }
+  ul.notes { margin:.5rem 0 0; padding-left:1.2rem; }
+  footer { text-align:center; color:var(--muted); font-size:.85rem; padding:1rem; }
+</style>
+</head>
 <body>
-<h1>FPO Onion Advisor</h1>
-<p>WhatsApp advisory service for onion farmers. There is nothing to use here directly.</p>
-<ul>
-<li>Setup check: <a href="/api/health"><code>/api/health</code></a></li>
-<li>WhatsApp webhook: <code>/api/whatsapp</code></li>
-<li>Daily run: <code>/api/cron/daily</code> (06:30 IST, needs the cron secret)</li>
-</ul>
+<header>
+  <h1>Onion Advisor · प्याज़ सलाह</h1>
+  <p>Live mandi prices + weather forecast → AI advice: hold, sell, or protect the crop.</p>
+</header>
+<main>
+  <form id="f" class="card" autocomplete="on">
+    <h2>Your onions · आपकी प्याज़</h2>
+    <div class="seg" role="radiogroup">
+      <label><input type="radio" name="crop_status" value="STORED" checked> Stored onions <span class="hi">· भंडार में</span></label>
+      <label><input type="radio" name="crop_status" value="IN_FIELD"> Crop in field <span class="hi">· खेत में फसल</span></label>
+      <label><input type="radio" name="crop_status" value="NONE"> No onion now <span class="hi">· अभी नहीं</span></label>
+    </div>
+
+    <div class="grid" style="margin-top:1rem">
+      <label data-for="STORED">Stored quantity (tonnes) <span class="hi">· मात्रा</span><input name="stored_qty_tonnes" type="number" min="0" step="0.1" placeholder="8"></label>
+      <label data-for="STORED">Stored since <span class="hi">· कब से</span><input name="storage_start_date" type="date"></label>
+      <label data-for="STORED">Target price ₹/quintal <span class="hi">· लक्ष्य भाव</span><input name="target_sell_price_rs_qtl" type="number" min="0" step="10" placeholder="2600"></label>
+      <label data-for="STORED">Lowest acceptable ₹/quintal<input name="min_acceptable_price_rs_qtl" type="number" min="0" step="10" placeholder="2000"></label>
+      <label data-for="IN_FIELD">Transplant date <span class="hi">· रोपाई</span><input name="transplant_date" type="date"></label>
+      <label data-for="IN_FIELD">Nursery sowing date<input name="nursery_sowing_date" type="date"></label>
+      <label data-for="IN_FIELD">Variety <span class="hi">· किस्म</span><input name="variety" placeholder="Bhima Shakti"></label>
+      <label data-for="IN_FIELD">Irrigation<select name="irrigation_type"><option value="">-</option><option>drip</option><option>sprinkler</option><option>flood</option></select></label>
+      <label>Your name (optional) <span class="hi">· नाम</span><input name="name" placeholder="रमेश"></label>
+    </div>
+
+    <h2 style="margin-top:1.2rem">Market and location · मंडी और स्थान</h2>
+    <div class="grid">
+      <label>State<input name="state" placeholder="Maharashtra"></label>
+      <label>Mandis (comma-separated)<input name="mandis" placeholder="Lasalgaon, Pimpalgaon"></label>
+      <label>Latitude<input name="lat" type="number" step="0.0001" placeholder="20.0059"></label>
+      <label>Longitude<input name="lon" type="number" step="0.0001" placeholder="74.124"></label>
+    </div>
+    <div class="row" style="margin-top:.6rem">
+      <button type="button" class="ghost" id="geo">📍 Use my location</button>
+      <span class="muted" id="geoMsg"></span>
+    </div>
+
+    <label id="pwWrap" class="hidden" style="margin-top:1rem">App password<input name="password" type="password" autocomplete="current-password"></label>
+
+    <button class="primary" id="go" style="margin-top:1.2rem">Get advice · सलाह लें</button>
+    <p class="muted" id="status" style="margin:.6rem 0 0"></p>
+  </form>
+
+  <section id="out" class="hidden" aria-live="polite">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <span id="action" class="badge"></span>
+        <span class="muted" id="meta"></span>
+      </div>
+      <div class="msg" id="hi"></div>
+      <p id="en" style="margin:.25rem 0"></p>
+      <p id="qty" class="muted" style="margin:.25rem 0"></p>
+      <ul class="notes muted" id="notes"></ul>
+    </div>
+    <div class="card">
+      <h2>Mandi prices today · आज के भाव <span class="muted" id="unit">(₹ per quintal)</span></h2>
+      <div class="scroll"><table id="mandis"></table></div>
+    </div>
+    <div class="card">
+      <h2>Weather, next 5 days · मौसम</h2>
+      <div class="scroll"><table id="wx"></table></div>
+    </div>
+  </section>
+</main>
+<footer>Prices: Agmarknet (data.gov.in) · Weather: Open-Meteo · Advice by AI: check with your agronomist before spraying or big sales.</footer>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const form = $('#f');
+const KEY = 'onion-advisor-form';
+const fields = () => Object.fromEntries(new FormData(form).entries());
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const day = (d) => { const t = new Date(d + 'T00:00:00'); return isNaN(t) ? (d || '-') : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); };
+const rs = (n) => (n || n === 0 ? '₹' + Number(n).toLocaleString('en-IN') : '-');
+
+function showFor() {
+  const v = form.crop_status.value;
+  document.querySelectorAll('[data-for]').forEach((el) => el.classList.toggle('hidden', el.dataset.for !== v));
+}
+form.addEventListener('change', showFor);
+
+async function init() {
+  const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+  try {
+    const d = await (await fetch('/api/advice')).json();
+    for (const [k, v] of Object.entries({ state: d.state, mandis: (d.mandis || []).join(', '), lat: d.lat, lon: d.lon })) {
+      if (form[k] && !saved[k]) form[k].value = v ?? '';
+    }
+    $('#pwWrap').classList.toggle('hidden', !d.password_required);
+  } catch (e) { /* offline: keep placeholders */ }
+  for (const [k, v] of Object.entries(saved)) {
+    if (k === 'password' || !form[k]) continue;
+    if (k === 'crop_status') form.querySelectorAll('[name=crop_status]').forEach((r) => { r.checked = r.value === v; });
+    else form[k].value = v;
+  }
+  showFor();
+}
+
+$('#geo').addEventListener('click', () => {
+  if (!navigator.geolocation) { $('#geoMsg').textContent = 'Location not available in this browser.'; return; }
+  $('#geoMsg').textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(
+    (p) => { form.lat.value = p.coords.latitude.toFixed(4); form.lon.value = p.coords.longitude.toFixed(4); $('#geoMsg').textContent = 'Location set.'; },
+    () => { $('#geoMsg').textContent = 'Could not get your location.'; },
+    { timeout: 10000 },
+  );
+});
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const data = fields();
+  const { password, ...keep } = data;
+  localStorage.setItem(KEY, JSON.stringify(keep));
+  const body = { ...keep };
+  for (const k of Object.keys(body)) if (body[k] === '') delete body[k];
+  $('#go').disabled = true;
+  $('#status').className = 'muted';
+  $('#status').textContent = 'Fetching prices and weather, asking the AI… (10–30 seconds)';
+  try {
+    const res = await fetch('/api/advice', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-password': password || '' }, body: JSON.stringify(body) });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || ('HTTP ' + res.status));
+    render(r);
+    $('#status').textContent = '';
+    $('#out').scrollIntoView({ behavior: 'smooth' });
+  } catch (err) {
+    $('#status').className = 'err';
+    $('#status').textContent = 'Error: ' + err.message;
+  } finally {
+    $('#go').disabled = false;
+  }
+});
+
+const ACTION = { HOLD: 'HOLD · रोकें', SELL: 'SELL · बेचें', FARM_ALERT: 'FARM ALERT · खेत पर ध्यान' };
+function render(r) {
+  const a = r.advice;
+  $('#out').classList.remove('hidden');
+  $('#action').className = 'badge ' + a.action;
+  $('#action').textContent = ACTION[a.action] || a.action;
+  $('#meta').textContent = `${r.date} · priority ${a.priority}${a.model ? ' · ' + a.model : ''}`;
+  $('#hi').textContent = a.message_hi;
+  $('#en').textContent = a.reasoning_en;
+  $('#qty').textContent = [
+    a.suggested_sell_qty_tonnes > 0 ? `Suggested to sell now: ${a.suggested_sell_qty_tonnes} t` : '',
+    a.bulk_sale_possible ? 'Price is at your target and the quantity is enough for a bulk sale to a buyer.' : '',
+    r.crop.months_in_storage ? `In storage for ${r.crop.months_in_storage} months.` : '',
+    r.crop.status === 'IN_FIELD' && r.crop.stage ? `Crop stage: ${r.crop.stage}${r.crop.days_after_transplant != null ? ` (${r.crop.days_after_transplant} days after transplant)` : ''}.` : '',
+  ].filter(Boolean).join(' ');
+  const notes = [...(r.notes || [])];
+  if (a.error) notes.push('The AI could not answer properly (' + a.error + '); a basic message is shown.');
+  for (const g of r.data_gaps || []) notes.push('Missing data: ' + g.replace(/_/g, ' '));
+  $('#notes').innerHTML = notes.map((n) => `<li>${esc(n)}</li>`).join('');
+
+  const m = r.market || {};
+  const best = m.best_mandi && m.best_mandi.market;
+  const rows = (m.all_mandis || []).map((x) => `<tr class="${x.market === best ? 'best' : ''}"><td>${esc(x.market)}${x.market === best ? ' ★' : ''}<div class="muted">${esc([x.district, x.variety].filter(Boolean).join(' · '))}</div></td><td class="num">${rs(x.modal)}</td><td class="num">${rs(x.min)}–${rs(x.max)}</td><td class="nw">${esc(day(x.arrival_date))}</td></tr>`).join('');
+  $('#mandis').innerHTML = rows
+    ? `<tr><th>Mandi</th><th class="num">Modal</th><th class="num">Range</th><th>Date</th></tr>${rows}`
+    : '<tr><td class="muted">No onion prices reported yet today for this state. Agmarknet fills in during the day; try again after about 11:00.</td></tr>';
+
+  const w = r.weather || [];
+  $('#wx').innerHTML = w.length
+    ? `<tr><th>Day</th><th class="num">°C</th><th class="num">Rain</th><th class="num">Humid.</th><th class="num">Wind</th></tr>` +
+      w.map((d) => `<tr><td class="nw">${esc(day(d.date))}</td><td class="num nw">${Math.round(d.tmin_c)}–${Math.round(d.tmax_c)}</td><td class="num nw">${esc(d.rain_mm)} mm${d.rain_prob_pct != null ? ' · ' + esc(d.rain_prob_pct) + '%' : ''}</td><td class="num">${d.rh_max_pct != null ? esc(d.rh_max_pct) + '%' : '-'}</td><td class="num nw">${esc(d.wind_max_ms)} m/s</td></tr>`).join('')
+    : '<tr><td class="muted">Weather forecast unavailable.</td></tr>';
+}
+
+init();
+</script>
 </body>
 </html>

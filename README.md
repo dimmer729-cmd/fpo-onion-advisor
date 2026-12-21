@@ -10,7 +10,7 @@ A complete, ready-to-import system for a Farmer Producer Organization (FPO) of o
 
 When the best mandi price crosses a farmer's target **and** total FPO stock is above the minimum bulk volume, the FPO coordinator gets a **bulk-lot alert** to sell directly to supermarkets or processors, without middlemen. Farmers answer with buttons (*बेचना है / रोकना है / सवाल पूछना है*) or type questions, which the AI answers in Hindi.
 
-**Runs on:** **Vercel** (serverless, no server to look after; recommended) **or n8n** (visual workflow editor, self-hosted). Both run the same code from `src/`.
+**Simplest:** a **web app** on Vercel that gives advice on screen (no WhatsApp, no sheet). **Full system:** WhatsApp advisories on **Vercel** (serverless) **or n8n** (visual workflow editor, self-hosted). Both run the same code from `src/`.
 
 **Stack:** Vercel or n8n · Agmarknet (data.gov.in, live mandi prices) · Open-Meteo (live weather, no key) · Google Sheets · Google Gemini API (free tier) · WhatsApp Business Cloud API
 
@@ -43,10 +43,10 @@ scripts/
   create-whatsapp-templates.js   submits the templates to Meta
   make-credentials.js       creates n8n credentials from environment variables (self-hosted)
   e2e-n8n.js                runs the real workflows inside n8n with mocked external services
-api/                      Vercel functions: cron/daily.mjs, whatsapp.mjs, health.mjs
+api/                      Vercel functions: advice.mjs (web app), cron/daily.mjs, whatsapp.mjs, health.mjs
 server/                   the Vercel runtime: runs the same src/ code as n8n (generated.js is built by npm run build)
-vercel.json, public/      Vercel config (crons, time limit) and the small public status page
-test/                     74 unit/contract tests (npm test)
+vercel.json, public/      Vercel config and the web app page (public/index.html)
+test/                     82 unit/contract tests (npm test)
 deploy/
   setup-vm.sh               one-command server setup (Docker, HTTPS, import)
   add-keys.sh               stores API keys in n8n's encrypted store (hidden prompts)
@@ -97,15 +97,35 @@ Design choices:
 
 ---
 
-## Quick start on Vercel (recommended)
+## Web app (simplest)
+
+**https://fpo-onion-advisor.vercel.app**: enter your onion situation (stored stock and target price, or crop in the field and its transplant date) and your mandis or location. The app fetches **today's Agmarknet mandi prices** and the **5-day Open-Meteo forecast**, and the AI (Gemini) answers **HOLD / SELL / FARM ALERT** with a short Hindi message and the reasoning in English. Nothing is stored and nothing is sent to anyone. No Google Sheet and no WhatsApp are needed.
+
+It needs only two keys, set in Vercel → project → Settings → Environment Variables (then redeploy):
+
+| Variable | Where to get it |
+|---|---|
+| `GEMINI_API_KEY` | aistudio.google.com → **Get API key** (free) |
+| `DATAGOV_API_KEY` | data.gov.in → sign in → *My Account* → API key (free) |
+| `APP_PASSWORD` (optional) | any password. The page then asks for it, so strangers can't use up your free AI quota. |
+
+Check the setup at `/api/health`. Defaults for state, mandis and location come from the settings (`STATE`, `MANDIS`, `LAT`, `LON` can be set the same way). Prices and weather are cached for 10 minutes.
+
+Agmarknet's daily file fills in during the day (often around 10:30 IST). If your mandis haven't reported yet, the app uses all mandis in the state; early in the morning there may be no prices at all.
+
+The WhatsApp features below are optional and stay switched off until you set them up.
+
+---
+
+## WhatsApp on Vercel (optional)
 
 No server: Vercel runs three small functions from this repository.
 
 | Endpoint | What it does |
 |---|---|
-| `/api/cron/daily` | the daily advisory. Vercel Cron calls it at 06:30 IST, and again at 07:15 IST to finish anything the first run missed |
+| `/api/cron/daily` | the daily advisory. To run it every day, add the two cron jobs to `vercel.json`: `"crons": [{"path": "/api/cron/daily", "schedule": "0 1 * * *"}, {"path": "/api/cron/daily?pass=2", "schedule": "45 1 * * *"}]` (06:30 and 07:15 IST). They are off while only the web app is used. |
 | `/api/whatsapp` | the WhatsApp webhook: buttons, questions, delivery receipts |
-| `/api/health` | shows which settings or keys are still missing (names only, never values) |
+| `/api/health` | shows which keys are still missing (names only, never values) |
 
 The daily run is safe to repeat: farmers already done today are skipped, so a doubled or retried trigger never sends twice, and a run that hits Vercel's 5-minute limit is finished by the next one. Each farmer is saved to the sheet as soon as their message is sent.
 
@@ -357,7 +377,7 @@ Re-importing a workflow with the same ID through the CLI replaces it. In the UI,
 npm test
 ```
 
-That covers 74 tests: helpers, the daily flow, the reply flow, workflow structure, sheet/template contracts, and the Vercel version (the whole daily run and webhook against an in-memory sheet and fake APIs, the Sheets client, settings, signature checks, the endpoints). To check the workflows inside a real n8n (Node 24 and an n8n install), run the e2e script against a throwaway n8n home folder so it uses its own SQLite database:
+That covers 82 tests: helpers, the daily flow, the reply flow, workflow structure, sheet/template contracts, and the Vercel version (the whole daily run and webhook against an in-memory sheet and fake APIs, the Sheets client, settings, signature checks, the endpoints, and the web app). To check the workflows inside a real n8n (Node 24 and an n8n install), run the e2e script against a throwaway n8n home folder so it uses its own SQLite database:
 
 ```bash
 N8N_USER_FOLDER=/tmp/n8n-e2e N8N_BIN="npx n8n" npm run e2e
