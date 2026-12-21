@@ -103,8 +103,8 @@ function market(env = process.env, fetchImpl = globalThis.fetch) {
     return rows;
   }
 
-  /** All onion prices of a state for today and the last DAYS_BACK days. */
-  async function prices(stateName, nowMs = Date.now()) {
+  /** All onion prices of a state for today and the last daysBack days. */
+  async function prices(stateName, nowMs = Date.now(), daysBack = DAYS_BACK) {
     if (!env.DATAGOV_API_KEY) throw new Error('DATAGOV_API_KEY is not set');
     const st = findState(stateName);
     const names = st ? st.agmark : [stateName];
@@ -113,7 +113,7 @@ function market(env = process.env, fetchImpl = globalThis.fetch) {
     const errors = [];
     for (const name of names) {
       jobs.push(fetchRows(TODAY_RESOURCE, { 'filters[state.keyword]': name, 'filters[commodity]': 'Onion' }, 10 * 60e3, nowMs));
-      for (let d = 0; d <= DAYS_BACK; d++) {
+      for (let d = 0; d <= daysBack; d++) {
         const day = isoIST(nowMs - d * 86400e3);
         // Older days do not change: keep them longer.
         jobs.push(fetchRows(DAILY_RESOURCE, { 'filters[State]': name, 'filters[Commodity]': 'Onion', 'filters[Arrival_Date]': dmy(day) }, d === 0 ? 10 * 60e3 : 3 * 3600e3, nowMs));

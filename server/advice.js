@@ -165,6 +165,17 @@ function ruleAdvice(input, best, storage, trendUp) {
   };
 }
 
+// Unicode block of each language's script (Indian scripts are 0x0900-0x0DFF).
+const SCRIPT = { hi: 0x0900, mr: 0x0900, kok: 0x0900, bn: 0x0980, as: 0x0980, pa: 0x0a00, gu: 0x0a80, or: 0x0b00, ta: 0x0b80, te: 0x0c00, kn: 0x0c80, ml: 0x0d00 };
+/** Removes Cyrillic/Greek letters and letters of other Indian scripts than the language's own. */
+function cleanScript(text, lang) {
+  const own = SCRIPT[lang];
+  return String(text || '')
+    .replace(/[\u0370-\u03FF\u0400-\u04FF]/g, '')
+    .replace(/[\u0900-\u0DFF]/g, (c) => (own !== undefined && c.charCodeAt(0) >= own && c.charCodeAt(0) < own + 0x80 ? c : ''))
+    .replace(/ {2,}/g, ' ');
+}
+
 /** Keeps the AI's answer inside the facts; null when it cannot be used. */
 function checkDecision(d, input, storage, mandis) {
   if (!d || typeof d !== 'object' || !ACTIONS.includes(d.action) || !String(d.advice || '').trim()) return null;
@@ -173,8 +184,8 @@ function checkDecision(d, input, storage, mandis) {
   if (d.action === 'HOLD' && storage && storage.status === 'SELL_NOW') return null;
   const qty = input.stored ? input.stored.qty_tonnes : 0;
   const out = { ...d };
-  // Models sometimes slip a look-alike Cyrillic or Greek letter into Indian scripts.
-  for (const k of ['headline', 'advice', 'storage_tip']) out[k] = String(d[k] || '').replace(/[\u0370-\u03FF\u0400-\u04FF]/g, '');
+  // Models sometimes slip a letter or word of another script into the text.
+  for (const k of ['headline', 'advice', 'storage_tip']) out[k] = cleanScript(d[k], input.lang);
   out.sell_qty_tonnes = d.action === 'SELL' ? qty : d.action === 'SELL_PART' ? Math.min(Math.max(0, Number(d.sell_qty_tonnes) || 0), qty) : 0;
   out.hold_until_months = d.action === 'HOLD' || d.action === 'SELL_PART' ? Math.min(Math.max(0, Number(d.hold_until_months) || 0), storage ? storage.months_left : 0) : 0;
   out.target_price_rs_qtl = Math.max(0, Number(d.target_price_rs_qtl) || 0);
@@ -218,7 +229,7 @@ async function getAdvice(raw, o = {}) {
   // Near a state border the closest mandis can be in the next state.
   const closeBy = (list) => list.filter((m) => m.distance_km !== null && m.distance_km <= NEAR_KM).length;
   if (here && closeBy(mandis) < MIN_NEAR && NEIGHBOURS[p.state]) {
-    const more = await Promise.all(NEIGHBOURS[p.state].map((s) => mkt.prices(s, nowMs).catch(() => ({ mandis: [] }))));
+    const more = await Promise.all(NEIGHBOURS[p.state].map((s) => mkt.prices(s, nowMs, 3).catch(() => ({ mandis: [] }))));
     const extra = await nearbyMandis(more.flatMap((x) => x.mandis || []), here, g);
     mandis = [...mandis, ...extra.filter((m) => m.distance_km !== null && m.distance_km <= 250)]
       .sort((a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9));
@@ -325,4 +336,4 @@ function meta() {
   return { states: STATES.map((s) => ({ name: s.name, lang: s.lang })), languages: LANGUAGES };
 }
 
-module.exports = { getAdvice, parseInput, meta, InputError, ruleAdvice, checkDecision, bestMandi, nearbyMandis, _clearCache: () => weatherCache.clear() };
+module.exports = { getAdvice, parseInput, meta, InputError, ruleAdvice, checkDecision, cleanScript, bestMandi, nearbyMandis, _clearCache: () => weatherCache.clear() };
