@@ -173,6 +173,8 @@ function checkDecision(d, input, storage, mandis) {
   if (d.action === 'HOLD' && storage && storage.status === 'SELL_NOW') return null;
   const qty = input.stored ? input.stored.qty_tonnes : 0;
   const out = { ...d };
+  // Models sometimes slip a look-alike Cyrillic or Greek letter into Indian scripts.
+  for (const k of ['headline', 'advice', 'storage_tip']) out[k] = String(d[k] || '').replace(/[\u0370-\u03FF\u0400-\u04FF]/g, '');
   out.sell_qty_tonnes = d.action === 'SELL' ? qty : d.action === 'SELL_PART' ? Math.min(Math.max(0, Number(d.sell_qty_tonnes) || 0), qty) : 0;
   out.hold_until_months = d.action === 'HOLD' || d.action === 'SELL_PART' ? Math.min(Math.max(0, Number(d.hold_until_months) || 0), storage ? storage.months_left : 0) : 0;
   out.target_price_rs_qtl = Math.max(0, Number(d.target_price_rs_qtl) || 0);

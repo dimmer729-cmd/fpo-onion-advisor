@@ -382,7 +382,7 @@ form.addEventListener('submit', async (e) => {
 // ---------- results ----------
 const ICON = { SELL: '💰', SELL_PART: '⚖️', HOLD: '🏚️', PROTECT_CROP: '🌱', INFO: '📊' };
 function dayLabel(n) { return n === 0 ? tt('today') : n === 1 ? tt('yesterday') : tt('days_ago', { n }); }
-function fmtDate(iso, opts) { try { return new Intl.DateTimeFormat(`${lang}-IN`, opts).format(new Date(`${iso}T12:00:00+05:30`)); } catch (e) { return iso; } }
+function fmtDate(iso, opts) { try { return new Intl.DateTimeFormat(`${lang}-IN-u-nu-latn`, opts).format(new Date(`${iso}T12:00:00+05:30`)); } catch (e) { return iso; } }
 function steps(text) {
   const parts = String(text || '').split(/\s*(?=(?:^|\s)\d{1,2}[.)]\s)/).map((s) => s.trim()).filter(Boolean);
   return parts.length > 1 ? `<ol class="steps">${parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>` : `<p>${esc(text)}</p>`;

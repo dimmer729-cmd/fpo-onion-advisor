@@ -133,6 +133,7 @@ test('AI answers outside the facts are corrected or replaced by rules', async ()
   assert.equal(d.sell_qty_tonnes, 8);
   assert.equal(d.best_mandi, '');
   assert.equal(advice.checkDecision({ action: 'SELL', advice: 'x' }, { status: 'IN_FIELD' }, null, []), null);
+  assert.equal(advice.checkDecision({ action: 'INFO', advice: 'तातडीने ताтаडीने' }, { status: 'NONE' }, null, []).advice, 'तातडीने ताडीने');
 });
 
 test('crop in the field and failures of prices/weather/place', async () => {
