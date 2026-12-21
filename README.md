@@ -10,11 +10,13 @@ A complete, ready-to-import system for a Farmer Producer Organization (FPO) of o
 
 When the best mandi price crosses a farmer's target **and** total FPO stock is above the minimum bulk volume, the FPO coordinator gets a **bulk-lot alert** to sell directly to supermarkets or processors, without middlemen. Farmers answer with buttons (*बेचना है / रोकना है / सवाल पूछना है*) or type questions, which the AI answers in Hindi.
 
-**Stack:** n8n · Agmarknet (data.gov.in, live mandi prices) · Open-Meteo (live weather, no key) · Google Sheets · Google Gemini API (free tier) · WhatsApp Business Cloud API
+**Runs on:** **Vercel** (serverless, no server to look after; recommended) **or n8n** (visual workflow editor, self-hosted). Both run the same code from `src/`.
+
+**Stack:** Vercel or n8n · Agmarknet (data.gov.in, live mandi prices) · Open-Meteo (live weather, no key) · Google Sheets · Google Gemini API (free tier) · WhatsApp Business Cloud API
 
 The AI provider is a setting: `AI_PROVIDER` is `gemini` (default, free tier) or `claude`. Weather is `WEATHER_PROVIDER`: `openmeteo` (default, no key) or `openweather`.
 
-**Running cost with the defaults: ₹0 for software and APIs** (free VM, Gemini free tier, Open-Meteo, data.gov.in), plus Meta's per-message WhatsApp charges.
+**Running cost with the defaults: ₹0 for software and APIs** (Vercel Hobby or a free VM, Gemini free tier, Open-Meteo, data.gov.in), plus Meta's per-message WhatsApp charges. See the note on Vercel's Hobby terms below.
 
 ---
 
@@ -41,7 +43,10 @@ scripts/
   create-whatsapp-templates.js   submits the templates to Meta
   make-credentials.js       creates n8n credentials from environment variables (self-hosted)
   e2e-n8n.js                runs the real workflows inside n8n with mocked external services
-test/                     60 unit/contract tests (npm test)
+api/                      Vercel functions: cron/daily.mjs, whatsapp.mjs, health.mjs
+server/                   the Vercel runtime: runs the same src/ code as n8n (generated.js is built by npm run build)
+vercel.json, public/      Vercel config (crons, time limit) and the small public status page
+test/                     74 unit/contract tests (npm test)
 deploy/
   setup-vm.sh               one-command server setup (Docker, HTTPS, import)
   add-keys.sh               stores API keys in n8n's encrypted store (hidden prompts)
@@ -92,9 +97,85 @@ Design choices:
 
 ---
 
+## Quick start on Vercel (recommended)
+
+No server: Vercel runs three small functions from this repository.
+
+| Endpoint | What it does |
+|---|---|
+| `/api/cron/daily` | the daily advisory. Vercel Cron calls it at 06:30 IST, and again at 07:15 IST to finish anything the first run missed |
+| `/api/whatsapp` | the WhatsApp webhook: buttons, questions, delivery receipts |
+| `/api/health` | shows which settings or keys are still missing (names only, never values) |
+
+The daily run is safe to repeat: farmers already done today are skipped, so a doubled or retried trigger never sends twice, and a run that hits Vercel's 5-minute limit is finished by the next one. Each farmer is saved to the sheet as soon as their message is sent.
+
+### 1. Spreadsheet and WhatsApp templates
+
+Do **step 1** (spreadsheet) and **step 4** (WhatsApp templates) of the setup below. They are the same for Vercel and n8n.
+
+### 2. Google service account (lets the app edit your sheet)
+
+1. Go to console.cloud.google.com and create a project (e.g. *fpo-advisor*).
+2. *APIs & Services → Library* → **Google Sheets API** → *Enable*.
+3. *IAM & Admin → Service Accounts* → *Create service account* (any name, no roles needed) → open it → *Keys* → *Add key → JSON*. A `.json` file downloads.
+4. In your Google Sheet click **Share** and add the service account's e-mail (`…@….iam.gserviceaccount.com`, from the JSON file) as **Editor**.
+
+### 3. Keys
+
+| Key | Where |
+|---|---|
+| `GEMINI_API_KEY` | aistudio.google.com → **Get API key** (free, no card) |
+| `DATAGOV_API_KEY` | data.gov.in → sign in → *My Account* → API key |
+| `WA_TOKEN` | Meta Business Settings → System Users → generate a **permanent token** with `whatsapp_business_messaging` and `whatsapp_business_management` |
+| `WA_APP_SECRET` | Meta App → *App settings → Basic* → **App secret**. The webhook then rejects requests that don't come from Meta. Strongly recommended. |
+| `CRON_SECRET` | make one up: a long random string (e.g. from `openssl rand -hex 32`). It protects `/api/cron/daily`. |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | the whole content of the JSON file from step 2 |
+
+### 4. Deploy
+
+1. vercel.com → sign up with GitHub → **Add New… → Project** → import **fpo-onion-advisor**. Framework preset: **Other**. Leave the build settings as they are (`vercel.json` sets them).
+2. Under **Environment Variables**, add the six keys above and your settings:
+
+   | Variable | Example |
+   |---|---|
+   | `GOOGLE_SHEET_ID` | from the sheet URL: `docs.google.com/spreadsheets/d/<THIS>/edit` |
+   | `WA_PHONE_NUMBER_ID` | Meta App → WhatsApp → API Setup |
+   | `WA_VERIFY_TOKEN` | any long random string (you'll paste it into Meta) |
+   | `FPO_NAME` | `Sahyadri Kanda Utpadak FPO` |
+   | `ADMIN_PHONE`, `COORDINATOR_PHONE` | `919812345678` |
+   | `SEND_MODE` | `DRY_RUN` (everything goes to the admin) for the first week |
+   | `STATE`, `MANDIS`, `LAT`, `LON` | `Maharashtra`, `Lasalgaon,Pimpalgaon,Niphad`, `20.0059`, `74.124` |
+   | `APPROVED_INPUTS` | the list your KVK / agronomist approves |
+
+   Any setting from `config/settings.example.json` can be set the same way, by its name. Or put several in one `FPO_SETTINGS` variable as JSON.
+3. Click **Deploy**. Then open `https://<your-project>.vercel.app/api/health` and fix whatever it lists until it shows `"ok": true`. After changing environment variables, **redeploy** (Deployments → ⋯ → Redeploy): Vercel applies them only to new deployments.
+
+### 5. Connect WhatsApp
+
+Meta App → WhatsApp → **Configuration** → Webhook: Callback URL `https://<your-project>.vercel.app/api/whatsapp`, Verify token = your `WA_VERIFY_TOKEN` → **Verify and save**. Subscribe to the **messages** field. Use the production URL (`<project>.vercel.app`), not a preview URL: preview deployments sit behind a Vercel login by default.
+
+### 6. Test now, then go live
+
+Run the daily advisory right away (as the admin, in `DRY_RUN`):
+
+```bash
+curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://<your-project>.vercel.app/api/cron/daily
+```
+
+It answers with a summary (farmers processed, messages sent, data sources, errors). Add `?force=1` to send again to farmers already done today. Logs: Vercel → your project → **Logs**. After about a week of `DRY_RUN`, set `SEND_MODE` to `LIVE` and redeploy.
+
+### Vercel notes
+
+* **Plan:** Vercel's free Hobby plan is meant for personal, non-commercial use. An FPO is a company, so Vercel may expect the Pro plan (about $20/month). The n8n route on a free VM (below) costs nothing.
+* **Time limit:** a function may run for at most 300 seconds on Hobby. With Gemini paced at 8 requests a minute, one run handles about 25 farmers. The 07:15 run picks up the rest, so about 50 farmers a day fit. For more, raise `AI_REQUESTS_PER_MINUTE` if your Gemini limits allow it.
+* **Cron:** Hobby cron jobs run once a day each. Vercel may run them a little after the scheduled time, and very rarely misses or doubles one. The backup run and the skip-if-done rule cover both.
+* **Code changes:** edit `src/` or `prompts/`, run `npm run build` (this also regenerates `server/generated.js`), commit and push. Vercel redeploys automatically. Its build step refuses to deploy if you forgot to rebuild.
+
+---
+
 ## Setup, step by step
 
-Plan for about half a day, plus Meta's template approval time.
+This is the **n8n** route (and steps 1 and 4 apply to Vercel too). Plan for about half a day, plus Meta's template approval time.
 
 ### 0. Accounts and keys you need
 
@@ -195,9 +276,9 @@ Open each HTTP node that shows a credential warning and select the matching cred
 
 ---
 
-## Hosting
+## Hosting n8n
 
-n8n has to run all day on a machine with a public HTTPS address, because Meta sends farmer replies to its webhook. The cheapest reliable choice is a small free Linux VM with the included Docker setup (n8n + Caddy for automatic HTTPS).
+Only for the n8n route. n8n has to run all day on a machine with a public HTTPS address, because Meta sends farmer replies to its webhook. The cheapest reliable choice is a small free Linux VM with the included Docker setup (n8n + Caddy for automatic HTTPS).
 
 | Where | Cost | Notes |
 |---|---|---|
@@ -276,7 +357,7 @@ Re-importing a workflow with the same ID through the CLI replaces it. In the UI,
 npm test
 ```
 
-That covers 54 tests: helpers, the daily flow, the reply flow, workflow structure, and sheet/template contracts. To check the workflows inside a real n8n (Node 24 and an n8n install), run the e2e script against a throwaway n8n home folder so it uses its own SQLite database:
+That covers 74 tests: helpers, the daily flow, the reply flow, workflow structure, sheet/template contracts, and the Vercel version (the whole daily run and webhook against an in-memory sheet and fake APIs, the Sheets client, settings, signature checks, the endpoints). To check the workflows inside a real n8n (Node 24 and an n8n install), run the e2e script against a throwaway n8n home folder so it uses its own SQLite database:
 
 ```bash
 N8N_USER_FOLDER=/tmp/n8n-e2e N8N_BIN="npx n8n" npm run e2e
@@ -292,7 +373,10 @@ The e2e script swaps every external node (HTTP, Google Sheets, triggers) for a m
 | WhatsApp error **131047** (re-engagement) | You tried a free-form message outside the 24-hour window. Check `last_inbound_at`; daily messages to quiet farmers must use templates. |
 | WhatsApp error **132000 / 132001** | Template parameter count or name mismatch. The template text in Meta must match `whatsapp/templates.json` exactly, and it must be approved. |
 | WhatsApp error **131030** | Recipient not in the allowed list. Test numbers must be added in the Meta app until the app is live. |
-| Meta webhook "could not be verified" | Workflow 2 not active, wrong `WA_VERIFY_TOKEN`, or the URL is the *Test* URL instead of the *Production* URL. |
+| `/api/health` shows problems (Vercel) | Add the listed environment variables, then redeploy. |
+| Vercel: "Google sign-in failed" or Sheets 403 | `GOOGLE_SERVICE_ACCOUNT_JSON` must be the whole JSON key file, the Google Sheets API must be enabled in that project, and the sheet must be shared with the service account e-mail as Editor. |
+| Vercel webhook returns 401 | `WA_APP_SECRET` doesn't match the Meta app's App secret. |
+| Meta webhook "could not be verified" | Vercel: wrong `WA_VERIFY_TOKEN` or a preview URL. n8n: workflow 2 not active, wrong `WA_VERIFY_TOKEN`, or the URL is the *Test* URL instead of the *Production* URL. |
 | Sheets "Column not found" or rows not updated | Header names must match `sheets/schema.json` exactly (rerun `setup.gs`; it only adds missing columns). |
 | Messages arrive in English digits only, or too long | Adjust the WHATSAPP MESSAGE RULES section of the prompt. Messages over about 135 words are replaced by the fallback and flagged. |
 

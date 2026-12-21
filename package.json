@@ -2,7 +2,7 @@
   "name": "fpo-onion-advisor",
   "version": "1.0.0",
   "private": true,
-  "description": "WhatsApp + Claude advisory agent for an onion FPO: n8n workflows, prompts, sheet templates and tests",
+  "description": "WhatsApp + AI advisory agent for an onion FPO: runs on Vercel or n8n; prompts, sheet templates and tests",
   "scripts": {
     "build": "node scripts/build.js",
     "check": "node scripts/build.js --check",
@@ -13,8 +13,11 @@
     "e2e": "node scripts/e2e-n8n.js",
     "credentials": "node scripts/make-credentials.js"
   },
+  "dependencies": {
+    "@vercel/functions": "^4.0.6"
+  },
   "engines": {
-    "node": ">=18"
+    "node": "22.x"
   },
   "license": "MIT"
 }
