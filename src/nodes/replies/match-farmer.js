@@ -1,9 +1,9 @@
 // n8n Code node "Match Farmer & Plan" (Run Once for All Items)
 // For every incoming farmer message: find the farmer, decide what to do, and
 // prepare everything downstream nodes need:
-//   route: 'CLAUDE' (free-text question) | 'DIRECT' (ready-made reply) | 'IGNORE'
+//   route: 'AI' (free-text question) | 'DIRECT' (ready-made reply) | 'IGNORE'
 //   wa_payload           reply to the sender (DIRECT)
-//   claude_request       question for Claude (CLAUDE)
+//   ai_request           question for the AI (route AI)
 //   coordinator_payload  template alert to the FPO coordinator (optional)
 //   farmer_update        Farmers-tab row (last_inbound_at, question counter)
 //   log_update           Advisory_Logs row to mark the farmer's reply (button replies)
@@ -76,7 +76,7 @@ for (const m of messages) {
     farmer_phone: normalizePhone(f.phone_e164),
     route: 'DIRECT',
     wa_payload: null,
-    claude_request: null,
+    ai_request: null,
     coordinator_payload: null,
     farmer_update: { farmer_id: farmerId, last_inbound_at: new Date(now).toISOString(), qa_date: today, qa_count: qaToday },
     log_update: null,
@@ -105,7 +105,7 @@ for (const m of messages) {
     if (qaToday >= num(cfg.MAX_QUESTIONS_PER_FARMER_PER_DAY || 10)) {
       item.wa_payload = replyTo ? waText(replyTo, ACK.LIMIT) : null;
     } else {
-      item.route = 'CLAUDE';
+      item.route = 'AI';
       item.farmer_update.qa_count = qaToday + 1;
       const stock = num(f.stored_qty_tonnes);
       const target = num(f.target_sell_price_rs_qtl);
@@ -144,15 +144,7 @@ for (const m of messages) {
           aggregation_trigger: stock > 0 && target > 0 && bestPrice >= target && fpoStock >= num(cfg.MIN_BULK_TONNES),
         },
       };
-      item.claude_request = {
-        model: cfg.CLAUDE_MODEL,
-        max_tokens: 16000,
-        thinking: { type: 'adaptive' },
-        output_config: { effort: cfg.CLAUDE_EFFORT || 'medium', format: { type: 'json_schema', schema: cfg.ADVISORY_SCHEMA } },
-        fallbacks: 'default',
-        system: [{ type: 'text', text: cfg.SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: `<advisory_input>\n${JSON.stringify(ctx, null, 1)}\n</advisory_input>` }],
-      };
+      item.ai_request = buildAiRequest(cfg, `<advisory_input>\n${JSON.stringify(ctx, null, 1)}\n</advisory_input>`);
     }
   } else {
     // audio, image, video, sticker, location, empty text ...

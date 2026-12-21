@@ -43,15 +43,15 @@ function mockCode(node, data) {
     return { code: `return $input.all().map((i) => ({ json: { ...i.json, _mock_sheet: ${J(tab)}, _mock_op: ${J(p.operation)} } }));` };
   }
   if (t === 'n8n-nodes-base.httpRequest') {
-    if (p.url && p.url.includes('anthropic.com')) {
+    if (p.url && p.url.includes('generativelanguage.googleapis.com')) {
       return {
         mode: 'runOnceForEachItem',
         code: `${MOCK_DECISION}
-const req = $json.claude_request;
-const ctx = JSON.parse(req.messages[0].content.replace(/^<advisory_input>\\n|\\n<\\/advisory_input>$/g, ''));
-return { json: { id: 'msg_e2e', type: 'message', model: req.model, stop_reason: 'end_turn',
-  content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: JSON.stringify(mockDecision(ctx)) }],
-  usage: { input_tokens: 3000, output_tokens: 800 } } };`,
+const req = $json.ai_request;
+const ctx = JSON.parse(req.contents[0].parts[0].text.replace(/^<advisory_input>\\n|\\n<\\/advisory_input>$/g, ''));
+return { json: { modelVersion: $('Config').first().json.GEMINI_MODEL,
+  candidates: [{ content: { role: 'model', parts: [{ text: '...', thought: true }, { text: JSON.stringify(mockDecision(ctx)) }] }, finishReason: 'STOP' }],
+  usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 800 } } };`,
       };
     }
     if (p.url && p.url.includes('graph.facebook.com')) {
@@ -61,7 +61,7 @@ return { json: { id: 'msg_e2e', type: 'message', model: req.model, stop_reason: 
       };
     }
     if (p.url && p.url.includes('data.gov.in')) return { code: `return [{ json: ${J(data.agmarknet)} }];` };
-    if (p.url && p.url.includes('openweathermap')) return { code: `return [{ json: ${J(data.openweather)} }];` };
+    if (p.url && p.url.includes('open-meteo.com')) return { code: `return [{ json: ${J(data.weather)} }];` };
   }
   if (t === 'n8n-nodes-base.webhook') {
     if (p.httpMethod === 'GET') return { code: `return [{ json: { headers: {}, query: ${J(data.getQuery)}, body: {} } }];` };
@@ -130,7 +130,7 @@ function main() {
   const data = {
     sheets: { Farmers: fx.farmers(now), Price_History: fx.priceHistory(now), Advisory_Logs: [] },
     agmarknet: fx.agmarknet(now),
-    openweather: fx.openweather(now),
+    weather: fx.openmeteo(now),
     getQuery: { 'hub.mode': 'subscribe', 'hub.verify_token': 'e2e-token', 'hub.challenge': '424242' },
     webhookBody: fx.webhook([
       fx.msg.button('919876543210', `SELL_REQ|F001|${fx.iso(0, now)}`, 'बेचना है'),
@@ -184,7 +184,7 @@ function main() {
   check('GET verification returns the challenge', verify[0] && verify[0].status === 200 && verify[0].body === '424242', verify);
   const plan = r.outputOf('Match Farmer & Plan') || [];
   check('4 messages planned', plan.length === 4, plan.length);
-  check('routes DIRECT, CLAUDE, DIRECT, DIRECT', J(plan.map((p) => p.route)) === J(['DIRECT', 'CLAUDE', 'DIRECT', 'DIRECT']), plan.map((p) => p.route));
+  check('routes DIRECT, AI, DIRECT, DIRECT', J(plan.map((p) => p.route)) === J(['DIRECT', 'AI', 'DIRECT', 'DIRECT']), plan.map((p) => p.route));
   const qa = r.outputOf('Send QA Reply') || [];
   check('question answered with interactive reply to F002', qa.length === 1 && qa[0]._mock_sent.to === '919876543211' && qa[0]._mock_sent.type === 'interactive', qa);
   const qaLog = r.outputOf('Append QA Log') || [];

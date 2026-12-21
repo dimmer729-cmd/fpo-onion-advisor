@@ -91,13 +91,13 @@ test('SELL button: acknowledgement, coordinator alert, log + farmer update', () 
   assert.equal(logs[0].farmer_reply, 'SELL_REQ');
 });
 
-test('Free-text question goes to Claude with today context; counter increments', () => {
+test('Free-text question goes to the AI with today context; counter increments', () => {
   const { plan } = inbound(fx.webhook([fx.msg.text('919876543211', 'पत्तों पर बैंगनी धब्बे हैं, क्या करें?')]), { SEND_MODE: 'LIVE' });
   const p = plan[0];
-  assert.equal(p.route, 'CLAUDE');
+  assert.equal(p.route, 'AI');
   assert.equal(p.farmer_id, 'F002');
   assert.equal(p.farmer_update.qa_count, 3, 'F002 had asked 2 today');
-  const input = JSON.parse(p.claude_request.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''));
+  const input = fx.adviceInput(p.ai_request);
   assert.equal(input.mode, 'FARMER_QUESTION');
   assert.match(input.question, /बैंगनी/);
   assert.equal(input.market.best_mandi.market, 'Lasalgaon');
@@ -124,9 +124,9 @@ test('DRY_RUN: the admin can act as a farmer via button payloads or an "F00x:" p
   assert.equal(plan[0].farmer_id, 'F003');
   assert.equal(plan[0].wa_payload.to, admin);
   assert.equal(plan[1].farmer_id, 'F002');
-  assert.equal(plan[1].route, 'CLAUDE');
-  assert.match(plan[1].claude_request.messages[0].content, /सिंचाई कब करें/);
-  assert.doesNotMatch(plan[1].claude_request.messages[0].content, /F002: सिंचाई/);
+  assert.equal(plan[1].route, 'AI');
+  assert.match(fx.promptOf(plan[1].ai_request), /सिंचाई कब करें/);
+  assert.doesNotMatch(fx.promptOf(plan[1].ai_request), /F002: सिंचाई/);
 });
 
 test('LOG_ONLY never replies', () => {
@@ -136,8 +136,8 @@ test('LOG_ONLY never replies', () => {
 
 test('QA reply + log row', () => {
   const { plan, nodes } = inbound(fx.webhook([fx.msg.text('919876543211', 'पत्तों पर धब्बे?')]), { SEND_MODE: 'LIVE' });
-  const ctx = JSON.parse(plan[0].claude_request.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''));
-  const reply = runCode(SRC.qa, nodes, { input: [fx.claudeResponse(fx.mockDecision(ctx))], mode: 'runOnceForEachItem' });
+  const ctx = fx.adviceInput(plan[0].ai_request);
+  const reply = runCode(SRC.qa, nodes, { input: [fx.mockAi(plan[0].ai_request)], mode: 'runOnceForEachItem' });
   assert.equal(reply[0].wa_payload.type, 'interactive');
   assert.equal(reply[0].wa_payload.to, '919876543211');
   nodes['Build QA Reply'] = reply;

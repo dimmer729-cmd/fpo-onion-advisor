@@ -1,35 +1,40 @@
 {
   "_comment": "Copy to config/settings.json, edit, then run `npm run build`. Nothing in this file is a secret: API keys live in n8n credentials.",
-
   "FPO_NAME": "Sahyadri Kanda Utpadak FPO",
   "COORDINATOR_PHONE": "919800000000",
   "ADMIN_PHONE": "919811111111",
-
   "SEND_MODE": "DRY_RUN",
   "_SEND_MODE_help": "DRY_RUN = every message goes to ADMIN_PHONE; LIVE = real farmers; LOG_ONLY = nothing is sent, only logged",
-
   "GOOGLE_SHEET_ID": "PASTE_YOUR_SPREADSHEET_ID",
   "WA_PHONE_NUMBER_ID": "PASTE_PHONE_NUMBER_ID",
   "WA_VERIFY_TOKEN": "choose-a-long-random-string",
   "WEBHOOK_PATH": "fpo-wa-inbound-change-me",
   "GRAPH_API_VERSION": "v23.0",
-
   "STATE": "Maharashtra",
-  "MANDIS": ["Lasalgaon", "Pimpalgaon", "Niphad", "Nashik", "Yeola"],
+  "MANDIS": [
+    "Lasalgaon",
+    "Pimpalgaon",
+    "Niphad",
+    "Nashik",
+    "Yeola"
+  ],
   "AGMARKNET_RESOURCE_ID": "9ef84268-d588-465a-a308-a864a43d0070",
   "AGMARKNET_STATE_FILTER": "filters[state.keyword]",
   "AGMARKNET_COMMODITY_FILTER": "filters[commodity]",
-
+  "WEATHER_PROVIDER": "openmeteo",
+  "_WEATHER_PROVIDER_help": "openmeteo = free, no API key (free for non-commercial use); openweather = needs an OpenWeather API key credential",
   "LAT": 20.0059,
   "LON": 74.124,
-
   "MIN_BULK_TONNES": 25,
   "STORAGE_LOSS_PCT_PER_MONTH": 5,
   "MAX_QUESTIONS_PER_FARMER_PER_DAY": 10,
-
+  "AI_PROVIDER": "gemini",
+  "_AI_PROVIDER_help": "gemini = Google Gemini API (free tier available); claude = Anthropic Claude API",
+  "GEMINI_MODEL": "gemini-3.5-flash-lite",
+  "_GEMINI_MODEL_help": "Any model your key can use; check https://ai.google.dev/gemini-api/docs/models. Free-tier limits are per model and change often.",
+  "AI_REQUESTS_PER_MINUTE": 8,
   "CLAUDE_MODEL": "claude-opus-5-5",
   "CLAUDE_EFFORT": "medium",
-
   "APPROVED_VARIETIES": "Kharif: Bhima Super, Bhima Red, Agrifound Dark Red | Late kharif: Bhima Super, Bhima Red | Rabi (storage): Bhima Shakti, Bhima Kiran, N-2-4-1",
   "APPROVED_INPUTS": "NONE YET - ask your KVK/agronomist to fill this list (pest/disease: product @ dose per litre). Until then, recommend contacting KVK for any spray."
 }

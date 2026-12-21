@@ -3,14 +3,16 @@
 // exact same Code-node logic n8n runs. Nothing is sent on WhatsApp and no
 // spreadsheet is touched; the messages are printed and saved to out/.
 //
-//   node scripts/simulate.js                  sample data + mock Claude (no keys needed)
-//   ANTHROPIC_API_KEY=... node scripts/simulate.js            real Claude, sample data
-//   DATAGOV_API_KEY=... OPENWEATHER_API_KEY=... ANTHROPIC_API_KEY=... node scripts/simulate.js   all live
+//   node scripts/simulate.js                  sample data + mock AI (no keys needed)
+//   LIVE_WEATHER=1 node scripts/simulate.js   real Open-Meteo forecast (free, no key)
+//   GEMINI_API_KEY=... node scripts/simulate.js               real Gemini (free tier)
+//   DATAGOV_API_KEY=... GEMINI_API_KEY=... LIVE_WEATHER=1 node scripts/simulate.js   all live
+//   (AI_PROVIDER=claude + ANTHROPIC_API_KEY, or WEATHER_PROVIDER=openweather + OPENWEATHER_API_KEY, also work)
 //   FARMERS_CSV=sheets/Farmers.csv node scripts/simulate.js   use your own farmer list (CSV export of the tab)
 //   node scripts/simulate.js --replies "F002: पत्तों पर धब्बे हैं, क्या करें?"   test a farmer question
 //
-// The Claude call is sent as raw HTTP on purpose: it is byte-for-byte the
-// request the n8n "Claude Advisory" HTTP node sends, so what you see here is
+// The AI call is sent as raw HTTP on purpose: it is byte-for-byte the
+// request the n8n "AI Advisory" HTTP node sends, so what you see here is
 // what production will do.
 'use strict';
 const fs = require('fs');
@@ -20,7 +22,6 @@ const { runCode, config, node } = require('../test/harness');
 
 const ROOT = path.resolve(__dirname, '..');
 const env = process.env;
-const strip = (s) => s.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, '');
 
 function parseCsv(text) {
   const rows = [];
@@ -45,9 +46,30 @@ async function getJson(url, headers = {}) {
   return res.json();
 }
 
-async function callClaude(request) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function callAi(cfg, request) {
+  if (request.contents) { // Gemini
+    if (!env.GEMINI_API_KEY) {
+      const r = fx.mockAi(request);
+      r.modelVersion = `${cfg.GEMINI_MODEL} (MOCK)`;
+      return r;
+    }
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${cfg.GEMINI_MODEL}:generateContent`;
+    for (let attempt = 1; ; attempt++) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      const body = await res.json().catch(() => ({ error: { message: `HTTP ${res.status}` } }));
+      // Free tier: back off on 429 / 503 like the n8n node's retry does
+      if ((res.status === 429 || res.status >= 500) && attempt < 3) { await sleep(attempt * 10000); continue; }
+      return body; // errors come back as { error: {...} } and are handled by Parse & Validate
+    }
+  }
   if (!env.ANTHROPIC_API_KEY) {
-    return fx.claudeResponse(fx.mockDecision(JSON.parse(strip(request.messages[0].content))), `${request.model} (MOCK)`);
+    return fx.claudeResponse(fx.mockDecision(fx.adviceInput(request)), `${request.model} (MOCK)`);
   }
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -63,38 +85,52 @@ async function callClaude(request) {
 }
 
 async function sources(cfg) {
-  const out = { agmarknet: fx.agmarknet(), openweather: fx.openweather(), farmers: fx.farmers(), history: fx.priceHistory(), live: [] };
+  const out = { agmarknet: fx.agmarknet(), weather: fx.openmeteo(), farmers: fx.farmers(), history: fx.priceHistory(), live: [] };
   if (env.FARMERS_CSV) { out.farmers = parseCsv(fs.readFileSync(path.resolve(env.FARMERS_CSV), 'utf8')); out.live.push('farmers CSV'); }
   if (env.DATAGOV_API_KEY) {
     const q = new URLSearchParams({ 'api-key': env.DATAGOV_API_KEY, format: 'json', limit: '1000', [cfg.AGMARKNET_STATE_FILTER]: cfg.STATE, [cfg.AGMARKNET_COMMODITY_FILTER]: 'Onion' });
     out.agmarknet = await getJson(`https://api.data.gov.in/resource/${cfg.AGMARKNET_RESOURCE_ID}?${q}`);
     out.live.push(`Agmarknet (${(out.agmarknet.records || []).length} records)`);
   }
-  if (env.OPENWEATHER_API_KEY) {
-    const q = new URLSearchParams({ lat: cfg.LAT, lon: cfg.LON, units: 'metric', appid: env.OPENWEATHER_API_KEY });
-    out.openweather = await getJson(`https://api.openweathermap.org/data/2.5/forecast?${q}`);
-    out.live.push('OpenWeather');
+  if (String(cfg.WEATHER_PROVIDER).toLowerCase() === 'openweather') {
+    if (env.OPENWEATHER_API_KEY) {
+      const q = new URLSearchParams({ lat: cfg.LAT, lon: cfg.LON, units: 'metric', appid: env.OPENWEATHER_API_KEY });
+      out.weather = await getJson(`https://api.openweathermap.org/data/2.5/forecast?${q}`);
+      out.live.push('OpenWeather');
+    } else out.weather = fx.openweather();
+  } else if (env.LIVE_WEATHER) {
+    const q = new URLSearchParams({ latitude: cfg.LAT, longitude: cfg.LON, daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,relative_humidity_2m_mean,relative_humidity_2m_max,wind_speed_10m_max', timezone: 'Asia/Kolkata', forecast_days: '6', wind_speed_unit: 'ms' });
+    out.weather = await getJson(`https://api.open-meteo.com/v1/forecast?${q}`);
+    out.live.push('Open-Meteo');
   }
-  if (env.ANTHROPIC_API_KEY) out.live.push('Claude');
+  const provider = String(cfg.AI_PROVIDER || 'gemini').toLowerCase();
+  if (provider === 'gemini' && env.GEMINI_API_KEY) out.live.push(`Gemini (${cfg.GEMINI_MODEL})`);
+  if (provider === 'claude' && env.ANTHROPIC_API_KEY) out.live.push('Claude');
   return out;
 }
 
 function banner(t) { console.log(`\n${'─'.repeat(72)}\n${t}\n${'─'.repeat(72)}`); }
 
+const envCfg = () => Object.fromEntries(['AI_PROVIDER', 'GEMINI_MODEL', 'WEATHER_PROVIDER'].filter((k) => env[k]).map((k) => [k, env[k]]));
+
 async function daily() {
-  const cfg = config();
+  const cfg = config(envCfg());
   const src = await sources(cfg);
-  console.log(`Live sources: ${src.live.length ? src.live.join(', ') : 'none (sample data + mock Claude)'}`);
-  const nodes = { Config: [cfg], 'Read Farmers': src.farmers, 'Agmarknet Prices': [src.agmarknet], 'OpenWeather Forecast': [src.openweather], 'Read Price History': src.history };
+  console.log(`Live sources: ${src.live.length ? src.live.join(', ') : 'none (sample data + mock AI)'}`);
+  const nodes = { Config: [cfg], 'Read Farmers': src.farmers, 'Agmarknet Prices': [src.agmarknet], 'Weather Forecast': [src.weather], 'Read Price History': src.history };
   const ctx = runCode(node('src/nodes/daily/build-farmer-context.js'), nodes);
   nodes['Build Farmer Context'] = ctx;
   if (!ctx.length) { console.log('No active, opted-in farmers.'); return; }
-  const c0 = JSON.parse(strip(ctx[0].claude_request.messages[0].content));
+  const c0 = fx.adviceInput(ctx[0].ai_request);
   console.log(`Best mandi: ${c0.market.best_mandi ? `${c0.market.best_mandi.market} ₹${c0.market.best_mandi.modal}/qtl (${c0.market.best_mandi.arrival_date})` : 'n/a'} · 7-day: ${c0.market.change_7d_pct ?? 'n/a'}% · FPO stock: ${c0.fpo.total_stored_tonnes} t`);
   console.log(`Weather: ${ctx[0].forecast_summary || 'n/a'}`);
 
   const responses = [];
-  for (const c of ctx) responses.push(await callClaude(c.claude_request)); // sequential: gentle on rate limits
+  const gap = Math.ceil(60000 / (cfg.AI_REQUESTS_PER_MINUTE || 8));
+  for (const [i, c] of ctx.entries()) { // sequential and paced, like the n8n node: stays inside free-tier limits
+    if (i && (env.GEMINI_API_KEY || env.ANTHROPIC_API_KEY)) await sleep(gap);
+    responses.push(await callAi(cfg, c.ai_request));
+  }
   const parsed = runCode(node('src/nodes/daily/parse-validate.js'), nodes, { input: responses, mode: 'runOnceForEachItem' });
   nodes['Parse & Validate'] = parsed;
 
@@ -115,7 +151,7 @@ async function daily() {
 }
 
 async function replies(text) {
-  const cfg = config({ SEND_MODE: 'DRY_RUN' });
+  const cfg = config({ ...envCfg(), SEND_MODE: 'DRY_RUN' });
   const src = await sources(cfg);
   const admin = String(cfg.ADMIN_PHONE);
   const body = fx.webhook([fx.msg.text(admin, text || 'F002: पत्तों पर बैंगनी धब्बे हैं, क्या करें?')], [], cfg.WA_PHONE_NUMBER_ID);
@@ -127,8 +163,8 @@ async function replies(text) {
   nodes['Match Farmer & Plan'] = plan;
   for (const p of plan) {
     banner(`Question from ${p.farmer_id || 'unknown'} → route ${p.route}`);
-    if (p.route === 'CLAUDE') {
-      const reply = runCode(node('src/nodes/replies/qa-reply.js'), nodes, { input: [await callClaude(p.claude_request)], mode: 'runOnceForEachItem' })[0];
+    if (p.route === 'AI') {
+      const reply = runCode(node('src/nodes/replies/qa-reply.js'), nodes, { input: [await callAi(cfg, p.ai_request)], mode: 'runOnceForEachItem' })[0];
       console.log(reply.whatsapp_hi);
       console.log(`\n  reasoning: ${reply.reasoning_en}${reply.error ? `\n  error: ${reply.error}` : ''}`);
     } else if (p.wa_payload) {

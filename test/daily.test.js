@@ -18,16 +18,16 @@ function upstream(cfgOverrides = {}) {
     Config: [config(cfgOverrides)],
     'Read Farmers': fx.farmers(),
     'Agmarknet Prices': [fx.agmarknet()],
-    'OpenWeather Forecast': [fx.openweather()],
+    'Weather Forecast': [fx.openmeteo()],
     'Read Price History': fx.priceHistory(),
   };
 }
 
-function runDaily(cfgOverrides = {}, claude = (req) => fx.claudeResponse(fx.mockDecision(JSON.parse(req.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''))))) {
+function runDaily(cfgOverrides = {}, ai = fx.mockAi) {
   const nodes = upstream(cfgOverrides);
   const ctx = runCode(SRC.ctx, nodes);
   nodes['Build Farmer Context'] = ctx;
-  const responses = ctx.map((c) => claude(c.claude_request));
+  const responses = ctx.map((c) => ai(c.ai_request));
   const parsed = runCode(SRC.parse, nodes, { input: responses, mode: 'runOnceForEachItem' });
   nodes['Parse & Validate'] = parsed;
   return { nodes, ctx, parsed };
@@ -39,7 +39,9 @@ test('Config node produces the prompt with approved lists filled in', () => {
   assert.ok(!c.SYSTEM_PROMPT.includes('{{APPROVED_INPUTS}}'));
   assert.ok(c.SYSTEM_PROMPT.includes('Bhima Shakti'));
   assert.equal(c.ADVISORY_SCHEMA.additionalProperties, false);
-  assert.equal(c.CLAUDE_MODEL, 'claude-opus-5-5');
+  assert.equal(c.AI_PROVIDER, 'gemini');
+  assert.equal(c.GEMINI_MODEL, 'gemini-3.5-flash-lite');
+  assert.equal(c.WEATHER_PROVIDER, 'openmeteo');
 });
 
 test('Build Farmer Context: only active + opted-in farmers, correct flags', () => {
@@ -60,15 +62,14 @@ test('Build Farmer Context: only active + opted-in farmers, correct flags', () =
   assert.match(f1.forecast_summary, /mm/);
 });
 
-test('Build Farmer Context: Claude request is well-formed', () => {
+test('Build Farmer Context: Gemini request is well-formed', () => {
   const { ctx } = runDaily();
-  const r = ctx[0].claude_request;
-  assert.equal(r.model, 'claude-opus-5-5');
-  assert.deepEqual(r.thinking, { type: 'adaptive' });
-  assert.equal(r.output_config.format.type, 'json_schema');
-  assert.equal(r.fallbacks, 'default');
-  assert.equal(r.system[0].cache_control.type, 'ephemeral');
-  const input = JSON.parse(r.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''));
+  const r = ctx[0].ai_request;
+  assert.ok(r.systemInstruction.parts[0].text.includes('Kisan Saathi'));
+  assert.equal(r.generationConfig.responseMimeType, 'application/json');
+  assert.equal(r.generationConfig.responseJsonSchema.additionalProperties, false);
+  assert.equal(r.contents[0].role, 'user');
+  const input = fx.adviceInput(r);
   assert.equal(input.mode, 'DAILY_ADVISORY');
   assert.equal(input.farmer.farmer_id, 'F001');
   assert.ok(input.farmer.months_in_storage > 7);
@@ -120,20 +121,45 @@ test('Parse & Validate: falls back safely on API error, refusal, bad JSON, long 
   assert.equal(parsed[2].aggregation_trigger, true);
 
   const long = { ...fx.mockDecision({ farmer: { farmer_id: 'F001', stored_qty_tonnes: 0 }, market: {}, fpo: {}, computed_flags: {} }), whatsapp_hi: 'शब्द '.repeat(200) };
-  const r = runDaily({}, () => fx.claudeResponse(long)).parsed[0];
+  const r = runDaily({}, (req) => fx.aiResponse(req, long)).parsed[0];
   assert.match(r.error, /too_long/);
 });
 
 test('Parse & Validate: overrides a wrong aggregation flag from the model and clamps quantity', () => {
   const lie = (req) => {
-    const ctx = JSON.parse(req.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''));
-    return fx.claudeResponse({ ...fx.mockDecision(ctx), aggregation_alert: true, action: 'SELL', suggested_sell_qty_tonnes: 999 });
+    const ctx = fx.adviceInput(req);
+    return fx.aiResponse(req, { ...fx.mockDecision(ctx), aggregation_alert: true, action: 'SELL', suggested_sell_qty_tonnes: 999 });
   };
   const { parsed } = runDaily({}, lie);
   assert.equal(parsed[0].aggregation_trigger, false);
   assert.equal(parsed[0].aggregation_mismatch, true);
   assert.equal(parsed[0].suggested_sell_qty_tonnes, 8, 'clamped to stock');
   assert.equal(parsed[1].suggested_sell_qty_tonnes, 0, 'no stock');
+});
+
+test('Parse & Validate: Gemini errors and blocks become a safe fallback, not a crash', () => {
+  const cases = [
+    [{ error: { code: 429, message: 'Resource exhausted', status: 'RESOURCE_EXHAUSTED' } }, /api_error/],
+    [{ promptFeedback: { blockReason: 'SAFETY' } }, /blocked/],
+    [{ candidates: [{ content: { parts: [{ text: '{"farmer_id":' }] }, finishReason: 'MAX_TOKENS' }] }, /finish_reason/],
+    [{ candidates: [{ content: { parts: [{ text: 'not json' }] }, finishReason: 'STOP' }] }, /bad_json/],
+  ];
+  for (const [res, re] of cases) {
+    const r = runDaily({}, () => res).parsed[0];
+    assert.match(r.error, re);
+    assert.equal(r.needs_review, true);
+    assert.ok(r.whatsapp_hi.length > 0, 'fallback message present');
+  }
+});
+
+test('Claude remains available as an alternative provider', () => {
+  const { ctx, parsed } = runDaily({ AI_PROVIDER: 'claude' });
+  const r = ctx[0].ai_request;
+  assert.equal(r.model, 'claude-opus-5-5');
+  assert.equal(r.output_config.format.type, 'json_schema');
+  assert.equal(r.system[0].cache_control.type, 'ephemeral');
+  assert.ok(!parsed[0].error, parsed[0].error);
+  assert.equal(parsed[0].model, 'claude-opus-5-5');
 });
 
 test('Build Log Row + Build Farmer Update produce sheet rows', () => {
@@ -194,11 +220,27 @@ test('Price history row stores context for the reply workflow', () => {
 test('Missing prices and weather still produce a context (with data gaps)', () => {
   const nodes = upstream();
   nodes['Agmarknet Prices'] = [{ error: { message: 'timeout' } }];
-  nodes['OpenWeather Forecast'] = [{}];
+  nodes['Weather Forecast'] = [{}];
   nodes['Read Price History'] = [{}];
   const ctx = runCode(SRC.ctx, nodes);
   assert.equal(ctx.length, 3);
-  const input = JSON.parse(ctx[0].claude_request.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''));
+  const input = fx.adviceInput(ctx[0].ai_request);
   assert.deepEqual(input.known_data_gaps, ['no_mandi_price', 'no_weather_forecast']);
   assert.equal(ctx[2].aggregation_trigger, false, 'no price, no trigger');
+});
+
+test('Build Farmer Context: empty Agmarknet falls back to the last saved market, flagged as stale', () => {
+  const nodes = upstream();
+  nodes['Agmarknet Prices'] = [{ status: 'ok', total: 0, records: [] }];
+  const ctx = runCode(SRC.ctx, nodes);
+  const input = fx.adviceInput(ctx[0].ai_request);
+  assert.equal(input.market.best_mandi.market, 'Lasalgaon');
+  assert.equal(input.market.best_mandi.modal, 2330);
+  assert.ok(input.known_data_gaps.some((g) => g.startsWith('stale_mandi_price_from_')), input.known_data_gaps);
+  assert.ok(!input.known_data_gaps.includes('no_mandi_price'));
+  // nothing saved within 3 days -> a plain data gap, no made-up price
+  nodes['Read Price History'] = [];
+  const bare = fx.adviceInput(runCode(SRC.ctx, nodes)[0].ai_request);
+  assert.equal(bare.market.best_mandi, null);
+  assert.ok(bare.known_data_gaps.includes('no_mandi_price'));
 });

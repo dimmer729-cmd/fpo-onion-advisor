@@ -89,6 +89,26 @@ function openweather(now = Date.now()) {
   return { cod: '200', cnt: 40, list, city: { name: 'Niphad', timezone: 19800 } };
 }
 
+/** Open-Meteo daily forecast (no key needed): dry today, rain on day +2. */
+function openmeteo(now = Date.now()) {
+  const days = [-1, 0, 1, 2, 3, 4, 5];
+  const rainy = (d) => d === 2;
+  return {
+    latitude: 20.08, longitude: 74.11, timezone: 'Asia/Kolkata',
+    daily_units: { temperature_2m_max: '°C', precipitation_sum: 'mm', wind_speed_10m_max: 'm/s' },
+    daily: {
+      time: days.map((d) => iso(d, now)),
+      temperature_2m_max: days.map((d) => 29 + d * 0.4),
+      temperature_2m_min: days.map((d) => 16 + d * 0.3),
+      precipitation_sum: days.map((d) => (rainy(d) ? 6.4 : 0)),
+      precipitation_probability_max: days.map((d) => (rainy(d) ? 80 : 10)),
+      relative_humidity_2m_mean: days.map((d) => (rainy(d) ? 82 : 58)),
+      relative_humidity_2m_max: days.map((d) => (rainy(d) ? 94 : 72)),
+      wind_speed_10m_max: days.map(() => 3.4),
+    },
+  };
+}
+
 /** Price_History rows; 7 days ago the average was ~1,990. */
 function priceHistory(now = Date.now()) {
   const rows = [];
@@ -114,6 +134,35 @@ function claudeResponse(decision, model = 'claude-opus-5-5') {
     stop_reason: 'end_turn', stop_details: null,
     usage: { input_tokens: 3100, output_tokens: 820, cache_read_input_tokens: 2400 },
   };
+}
+
+/** A realistic Gemini generateContent response (a thought part, then the JSON text). */
+function geminiResponse(decision, model = 'gemini-3.5-flash-lite') {
+  return {
+    candidates: [{ content: { role: 'model', parts: [{ text: 'thinking…', thought: true }, { text: JSON.stringify(decision) }] }, finishReason: 'STOP', index: 0 }],
+    usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 820, totalTokenCount: 3920 },
+    modelVersion: model,
+  };
+}
+
+/** The user prompt inside an AI request, in either provider's format. */
+function promptOf(req) {
+  return req.contents ? req.contents[0].parts[0].text : req.messages[0].content;
+}
+
+/** The advisory_input JSON the model sees. */
+function adviceInput(req) {
+  return JSON.parse(promptOf(req).replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''));
+}
+
+/** Answer an AI request with `decision` in the format of the provider it was built for. */
+function aiResponse(req, decision) {
+  return req.contents ? geminiResponse(decision, 'gemini-3.5-flash-lite') : claudeResponse(decision, req.model);
+}
+
+/** Mock model: deterministic decision, in the right response format. */
+function mockAi(req) {
+  return aiResponse(req, mockDecision(adviceInput(req)));
 }
 
 /** Deterministic stand-in for Claude, so tests and dry runs need no API key. */
@@ -178,4 +227,4 @@ const msg = {
 };
 const status = (id, s) => ({ id, status: s, timestamp: ts(), recipient_id: '919876543210' });
 
-module.exports = { iso, dmy, farmers, agmarknet, openweather, priceHistory, claudeResponse, mockDecision, webhook, msg, status };
+module.exports = { iso, dmy, farmers, agmarknet, openweather, openmeteo, priceHistory, claudeResponse, geminiResponse, promptOf, adviceInput, aiResponse, mockAi, mockDecision, webhook, msg, status };

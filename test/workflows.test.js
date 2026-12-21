@@ -56,9 +56,14 @@ test('daily workflow wiring', () => {
   assert.deepEqual(next('Parse & Validate'), [['Delivery Router', 'Bulk Lot Summary']]);
   const trig = wf.nodes.find((n) => n.name === 'Every day 06:30 IST');
   assert.equal(trig.parameters.rule.interval[0].expression, '30 6 * * *');
-  const claude = wf.nodes.find((n) => n.name === 'Claude Advisory');
-  assert.equal(claude.parameters.url, 'https://api.anthropic.com/v1/messages');
-  assert.ok(claude.parameters.headerParameters.parameters.find((h) => h.name === 'anthropic-version'));
+  const ai = wf.nodes.find((n) => n.name === 'AI Advisory');
+  assert.match(ai.parameters.url, /^=https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/.*:generateContent$/);
+  assert.equal(ai.credentials.httpHeaderAuth.id, 'fpoGeminiKey0001');
+  assert.ok(ai.parameters.options.batching.batch.batchInterval >= 7000, 'paced for the free tier');
+  assert.equal(ai.retryOnFail, true);
+  const wx = wf.nodes.find((n) => n.name === 'Weather Forecast');
+  assert.equal(wx.parameters.url, 'https://api.open-meteo.com/v1/forecast');
+  assert.ok(!wx.credentials, 'Open-Meteo needs no key');
   assert.equal(wf.nodes.find((n) => n.name === 'Update Farmers').parameters.columns.matchingColumns[0], 'farmer_id');
 });
 

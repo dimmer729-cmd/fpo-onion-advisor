@@ -14,9 +14,9 @@ const { templates } = JSON.parse(fs.readFileSync(path.join(__dirname, '../whatsa
 
 test('every column the workflows write exists in the sheet schema', () => {
   const cfg = config({ SEND_MODE: 'LIVE' });
-  const nodes = { Config: [cfg], 'Read Farmers': fx.farmers(), 'Agmarknet Prices': [fx.agmarknet()], 'OpenWeather Forecast': [fx.openweather()], 'Read Price History': fx.priceHistory() };
+  const nodes = { Config: [cfg], 'Read Farmers': fx.farmers(), 'Agmarknet Prices': [fx.agmarknet()], 'Weather Forecast': [fx.openmeteo()], 'Read Price History': fx.priceHistory() };
   nodes['Build Farmer Context'] = runCode(node('src/nodes/daily/build-farmer-context.js'), nodes);
-  const responses = nodes['Build Farmer Context'].map((c) => fx.claudeResponse(fx.mockDecision(JSON.parse(c.claude_request.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, '')))));
+  const responses = nodes['Build Farmer Context'].map((c) => fx.mockAi(c.ai_request));
   nodes['Parse & Validate'] = runCode(node('src/nodes/daily/parse-validate.js'), nodes, { input: responses, mode: 'runOnceForEachItem' });
   const sendRes = nodes['Parse & Validate'].map(() => ({ messages: [{ id: 'x' }] }));
 
@@ -82,11 +82,11 @@ test('code sends exactly the variables and buttons each template expects', () =>
   const sent = [];
   const cfg = config({ SEND_MODE: 'LIVE' });
   // daily templates
-  const nodes = { Config: [cfg], 'Read Farmers': fx.farmers(), 'Agmarknet Prices': [fx.agmarknet()], 'OpenWeather Forecast': [fx.openweather()], 'Read Price History': fx.priceHistory() };
+  const nodes = { Config: [cfg], 'Read Farmers': fx.farmers(), 'Agmarknet Prices': [fx.agmarknet()], 'Weather Forecast': [fx.openmeteo()], 'Read Price History': fx.priceHistory() };
   const farmers = nodes['Read Farmers'].map((f) => ({ ...f, last_inbound_at: '' })); // force templates
   nodes['Read Farmers'] = farmers;
   nodes['Build Farmer Context'] = runCode(node('src/nodes/daily/build-farmer-context.js'), nodes);
-  const responses = nodes['Build Farmer Context'].map((c) => fx.claudeResponse(fx.mockDecision(JSON.parse(c.claude_request.messages[0].content.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, '')))));
+  const responses = nodes['Build Farmer Context'].map((c) => fx.mockAi(c.ai_request));
   const parsed = runCode(node('src/nodes/daily/parse-validate.js'), nodes, { input: responses, mode: 'runOnceForEachItem' });
   sent.push(...parsed.map((p) => p.wa_payload));
   nodes['Parse & Validate'] = parsed;

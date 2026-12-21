@@ -61,7 +61,7 @@ function configCode(s) {
     '// The agent system prompt (prompts/system-prompt.md with the approved lists filled in).',
     `const SYSTEM_PROMPT = ${JSON.stringify(buildSystemPrompt(s))};`,
     '',
-    '// Structured-output schema the Claude reply must match (prompts/advisory-schema.json).',
+    '// Structured-output schema the AI reply must match (prompts/advisory-schema.json).',
     `const ADVISORY_SCHEMA = ${JSON.stringify(schema, null, 2)};`,
     '',
     'return [{ json: { ...SETTINGS, SYSTEM_PROMPT, ADVISORY_SCHEMA } }];',
@@ -73,6 +73,7 @@ function configCode(s) {
 const CREDS = {
   sheets: { googleSheetsOAuth2Api: { id: 'fpoGoogleSheets1', name: 'FPO Google Sheets' } },
   anthropic: { httpHeaderAuth: { id: 'fpoAnthropicKey1', name: 'Anthropic API Key' } },
+  gemini: { httpHeaderAuth: { id: 'fpoGeminiKey0001', name: 'Gemini API Key' } },
   whatsapp: { httpHeaderAuth: { id: 'fpoWhatsAppTok01', name: 'WhatsApp Cloud API Token' } },
   datagov: { httpQueryAuth: { id: 'fpoDataGovKey001', name: 'data.gov.in API Key' } },
   openweather: { httpQueryAuth: { id: 'fpoOpenWeather01', name: 'OpenWeather API Key' } },
@@ -153,29 +154,85 @@ function waSend(f, name, pos, extra = {}) {
     },
   }, pos, { credentials: CREDS.whatsapp, retryOnFail: true, maxTries: 2, waitBetweenTries: 3000, onError: 'continueRegularOutput', ...extra });
 }
-function claudeCall(f, name, pos) {
-  return f.add(name, 'n8n-nodes-base.httpRequest', 4.2, {
+/**
+ * The AI call. The request body is built in the Code nodes (buildAiRequest in
+ * helpers.js); this node only posts it to the configured provider.
+ * Requests are spaced to stay under the provider's per-minute limit (the
+ * Gemini free tier is small), and failures are retried, then handed to the
+ * parse node, which sends the farmer a safe fallback message.
+ */
+function aiCall(f, name, pos, s) {
+  const provider = String(s.AI_PROVIDER || 'gemini').toLowerCase();
+  const rpm = Math.max(1, Number(s.AI_REQUESTS_PER_MINUTE) || 8);
+  const common = {
     method: 'POST',
-    url: 'https://api.anthropic.com/v1/messages',
     authentication: 'genericCredentialType',
     genericAuthType: 'httpHeaderAuth',
-    sendHeaders: true,
-    headerParameters: {
-      parameters: [
-        { name: 'anthropic-version', value: '2026-10-21' },
-        { name: 'anthropic-beta', value: 'server-side-fallback-2026-07-01' },
-      ],
-    },
     sendBody: true,
     specifyBody: 'json',
-    jsonBody: '={{ JSON.stringify($json.claude_request) }}',
+    jsonBody: '={{ JSON.stringify($json.ai_request) }}',
     options: {
-      batching: { batch: { batchSize: 3, batchInterval: 1000 } },
+      batching: { batch: { batchSize: 1, batchInterval: Math.ceil(60000 / rpm) } },
       timeout: 180000,
-      response: { response: { neverError: true } },
     },
-  }, pos, { credentials: CREDS.anthropic, retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' });
+  };
+  const extra = { retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' };
+  if (provider === 'claude') {
+    return f.add(name, 'n8n-nodes-base.httpRequest', 4.2, {
+      ...common,
+      url: 'https://api.anthropic.com/v1/messages',
+      sendHeaders: true,
+      headerParameters: {
+        parameters: [
+          { name: 'anthropic-version', value: '2026-10-21' },
+          { name: 'anthropic-beta', value: 'server-side-fallback-2026-07-01' },
+        ],
+      },
+    }, pos, { credentials: CREDS.anthropic, ...extra });
+  }
+  return f.add(name, 'n8n-nodes-base.httpRequest', 4.2, {
+    ...common,
+    url: "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Config').first().json.GEMINI_MODEL }}:generateContent",
+  }, pos, { credentials: CREDS.gemini, ...extra });
 }
+
+/** Weather: Open-Meteo (no key) or OpenWeather (API key credential). */
+function weatherNode(f, pos, s) {
+  const extra = { executeOnce: true, retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput', alwaysOutputData: true };
+  if (String(s.WEATHER_PROVIDER || 'openmeteo').toLowerCase() === 'openweather') {
+    return f.add('Weather Forecast', 'n8n-nodes-base.httpRequest', 4.2, {
+      url: 'https://api.openweathermap.org/data/2.5/forecast',
+      authentication: 'genericCredentialType',
+      genericAuthType: 'httpQueryAuth',
+      sendQuery: true,
+      queryParameters: {
+        parameters: [
+          { name: 'lat', value: "={{ $('Config').first().json.LAT }}" },
+          { name: 'lon', value: "={{ $('Config').first().json.LON }}" },
+          { name: 'units', value: 'metric' },
+        ],
+      },
+      options: { timeout: 30000 },
+    }, pos, { credentials: CREDS.openweather, ...extra });
+  }
+  return f.add('Weather Forecast', 'n8n-nodes-base.httpRequest', 4.2, {
+    url: 'https://api.open-meteo.com/v1/forecast',
+    sendQuery: true,
+    queryParameters: {
+      parameters: [
+        { name: 'latitude', value: "={{ $('Config').first().json.LAT }}" },
+        { name: 'longitude', value: "={{ $('Config').first().json.LON }}" },
+        { name: 'daily', value: OPEN_METEO_DAILY },
+        { name: 'timezone', value: 'Asia/Kolkata' },
+        { name: 'forecast_days', value: '6' },
+        { name: 'wind_speed_unit', value: 'ms' },
+      ],
+    },
+    options: { timeout: 30000 },
+  }, pos, extra);
+}
+const OPEN_METEO_DAILY = 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,relative_humidity_2m_mean,relative_humidity_2m_max,wind_speed_10m_max';
+
 const stringEquals = (left, right, id) => ({
   id: uuid(`cond/${id}`),
   leftValue: left,
@@ -218,7 +275,7 @@ function dailyWorkflow(s) {
   const X = (i) => 220 * i;
 
   sticky(f, 'Note: How this works',
-    '## Daily onion advisory\nRuns every day at **06:30 IST**.\n\n1. Reads farmers, mandi prices, weather, price history\n2. **Build Farmer Context**: crop stage, trends, FPO stock, buyer-aggregation trigger (code, not AI)\n3. **Claude** decides HOLD / SELL / FARM_ALERT and writes the Hindi message\n4. **Delivery Router**: template (outside 24 h window) or buttons (inside)\n5. Logs everything to `Advisory_Logs`, updates `Farmers`\n6. Coordinator gets a bulk-lot alert when the trigger fires\n\n`SEND_MODE` in **Config**: DRY_RUN (all to admin) / LIVE / LOG_ONLY',
+    '## Daily onion advisory\nRuns every day at **06:30 IST**.\n\n1. Reads farmers, mandi prices, weather, price history\n2. **Build Farmer Context**: crop stage, trends, FPO stock, buyer-aggregation trigger (code, not AI)\n3. **AI (Gemini by default)** decides HOLD / SELL / FARM_ALERT and writes the Hindi message\n4. **Delivery Router**: template (outside 24 h window) or buttons (inside)\n5. Logs everything to `Advisory_Logs`, updates `Farmers`\n6. Coordinator gets a bulk-lot alert when the trigger fires\n\n`SEND_MODE` in **Config**: DRY_RUN (all to admin) / LIVE / LOG_ONLY',
     [X(0) - 40, -420], 520, 360, 4);
 
   const trig = f.add('Every day 06:30 IST', 'n8n-nodes-base.scheduleTrigger', 1.2,
@@ -240,25 +297,12 @@ function dailyWorkflow(s) {
     },
     options: { timeout: 60000 },
   }, [X(3), 0], { credentials: CREDS.datagov, executeOnce: true, retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput', alwaysOutputData: true });
-  const wx = f.add('OpenWeather Forecast', 'n8n-nodes-base.httpRequest', 4.2, {
-    url: 'https://api.openweathermap.org/data/2.5/forecast',
-    authentication: 'genericCredentialType',
-    genericAuthType: 'httpQueryAuth',
-    sendQuery: true,
-    queryParameters: {
-      parameters: [
-        { name: 'lat', value: "={{ $('Config').first().json.LAT }}" },
-        { name: 'lon', value: "={{ $('Config').first().json.LON }}" },
-        { name: 'units', value: 'metric' },
-      ],
-    },
-    options: { timeout: 30000 },
-  }, [X(4), 0], { credentials: CREDS.openweather, executeOnce: true, retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput', alwaysOutputData: true });
+  const wx = weatherNode(f, [X(4), 0], s);
   const hist = sheetsRead(f, 'Read Price History', 'Price_History', [X(5), 0], { executeOnce: true, alwaysOutputData: true });
   const ctx = codeNode(f, 'Build Farmer Context', code('src/nodes/daily/build-farmer-context.js'), [X(6), 0]);
   const priceRow = codeNode(f, 'Make Price History Row', code('src/nodes/daily/price-history-row.js'), [X(7), -240]);
   const priceSave = sheetsWrite(f, 'Save Price History', 'appendOrUpdate', 'Price_History', [X(8), -240], ['date']);
-  const claude = claudeCall(f, 'Claude Advisory', [X(7), 0]);
+  const ai = aiCall(f, 'AI Advisory', [X(7), 0], s);
   const parse = codeNode(f, 'Parse & Validate', code('src/nodes/daily/parse-validate.js'), [X(8), 0], 'runOnceForEachItem');
   const router = switchNode(f, 'Delivery Router', 'route', ['INTERACTIVE', 'TEMPLATE', 'SKIP'], [X(9), 0]);
   const sendI = waSend(f, 'WhatsApp Interactive', [X(10), -160]);
@@ -272,7 +316,7 @@ function dailyWorkflow(s) {
   const hasLot = ifTrue(f, 'Aggregation?', '={{ $json.has_lot }}', [X(10), 300]);
   const sendC = waSend(f, 'WhatsApp Coordinator', [X(11), 280]);
 
-  f.chain(trig, cfg, farmers, agm, wx, hist, ctx, claude, parse, router);
+  f.chain(trig, cfg, farmers, agm, wx, hist, ctx, ai, parse, router);
   f.connect(ctx, priceRow);
   f.connect(priceRow, priceSave);
   f.connect(router, sendI, 0);
@@ -298,7 +342,7 @@ function repliesWorkflow(s) {
   const se = codeParts('src/nodes/replies/side-effects.js');
 
   sticky(f, 'Note: Webhook setup',
-    `## WhatsApp webhook\nIn Meta App → WhatsApp → Configuration set the **Callback URL** to the *Production URL* of **WA Inbound (POST)** and the **Verify token** to \`WA_VERIFY_TOKEN\` from Config. Subscribe to the **messages** field.\n\nPath: \`/webhook/${s.WEBHOOK_PATH}\` (GET = verification, POST = events).\n\nButtons → ready replies (+ coordinator alert for SELL / HELP). Free text → Claude answers (max \`MAX_QUESTIONS_PER_FARMER_PER_DAY\`). Delivery receipts update \`Advisory_Logs\`.`,
+    `## WhatsApp webhook\nIn Meta App → WhatsApp → Configuration set the **Callback URL** to the *Production URL* of **WA Inbound (POST)** and the **Verify token** to \`WA_VERIFY_TOKEN\` from Config. Subscribe to the **messages** field.\n\nPath: \`/webhook/${s.WEBHOOK_PATH}\` (GET = verification, POST = events).\n\nButtons → ready replies (+ coordinator alert for SELL / HELP). Free text → AI answers (max \`MAX_QUESTIONS_PER_FARMER_PER_DAY\`). Delivery receipts update \`Advisory_Logs\`.`,
     [-40, -620], 560, 300, 4);
 
   // GET verification
@@ -328,9 +372,9 @@ function repliesWorkflow(s) {
   const farmers = sheetsRead(f, 'Read Farmers', 'Farmers', [X(4), 0], { executeOnce: true });
   const hist = sheetsRead(f, 'Read Price History', 'Price_History', [X(5), 0], { executeOnce: true, alwaysOutputData: true });
   const plan = codeNode(f, 'Match Farmer & Plan', code('src/nodes/replies/match-farmer.js'), [X(6), 0]);
-  const intent = switchNode(f, 'Intent Router', 'route', ['CLAUDE', 'DIRECT'], [X(7), 0]);
+  const intent = switchNode(f, 'Intent Router', 'route', ['AI', 'DIRECT'], [X(7), 0]);
 
-  const claude = claudeCall(f, 'Claude Answer', [X(8), -160]);
+  const ai = aiCall(f, 'AI Answer', [X(8), -160], s);
   const qa = codeNode(f, 'Build QA Reply', code('src/nodes/replies/qa-reply.js'), [X(9), -160], 'runOnceForEachItem');
   const sendQa = waSend(f, 'Send QA Reply', [X(10), -160]);
   const qaLog = codeNode(f, 'Build QA Log Row', code('src/nodes/replies/qa-log-row.js'), [X(11), -160], 'runOnceForEachItem');
@@ -350,9 +394,9 @@ function repliesWorkflow(s) {
   f.connect(kind, statusRows, 1);
   f.connect(statusRows, statusSave);
   f.chain(farmers, hist, plan, intent);
-  f.connect(intent, claude, 0);
+  f.connect(intent, ai, 0);
   f.connect(intent, sendDirect, 1);
-  f.chain(claude, qa, sendQa, qaLog, qaSave);
+  f.chain(ai, qa, sendQa, qaLog, qaSave);
   f.connect(plan, coord);
   f.connect(coord, sendCoord);
   f.connect(plan, fUpd);

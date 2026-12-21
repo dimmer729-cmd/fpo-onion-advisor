@@ -141,9 +141,31 @@ function priceTrend(history, todayAvg, today) {
   return { change_7d_pct: change7d, last_5_days_avg: rows.slice(-5) };
 }
 
-/** OpenWeather 5-day/3-hour list -> one row per IST day. */
+/**
+ * Weather -> one row per IST day, for the next 5 days.
+ * Accepts Open-Meteo (`daily` arrays, requested with timezone=Asia/Kolkata)
+ * or OpenWeather 5-day/3-hour (`list`).
+ */
 function dailyForecast(wx, now = Date.now()) {
   const today = todayIST(now);
+  if (wx && wx.daily && Array.isArray(wx.daily.time)) {
+    const D = wx.daily;
+    const at = (key, i) => (Array.isArray(D[key]) && D[key][i] !== null && D[key][i] !== undefined ? Number(D[key][i]) : null);
+    const round1 = (v) => (v === null ? null : +v.toFixed(1));
+    return D.time
+      .map((date, i) => ({
+        date,
+        tmax_c: round1(at('temperature_2m_max', i)),
+        tmin_c: round1(at('temperature_2m_min', i)),
+        rain_mm: round1(at('precipitation_sum', i) ?? 0),
+        rain_prob_pct: at('precipitation_probability_max', i) ?? 0,
+        rh_avg_pct: at('relative_humidity_2m_mean', i) === null ? null : Math.round(at('relative_humidity_2m_mean', i)),
+        rh_max_pct: at('relative_humidity_2m_max', i) === null ? null : Math.round(at('relative_humidity_2m_max', i)),
+        wind_max_ms: round1(at('wind_speed_10m_max', i)),
+      }))
+      .filter((d) => d.date >= today)
+      .slice(0, 5);
+  }
   const days = {};
   for (const s of (wx && wx.list) || []) {
     const day = new Date(s.dt * 1000 + IST_OFFSET_MS).toISOString().slice(0, 10);
@@ -179,6 +201,76 @@ function forecastSummary(forecast) {
     .slice(0, 3)
     .map((d) => `${d.date.slice(5)}: ${d.tmin_c}-${d.tmax_c}C, ${d.rain_mm}mm (${d.rain_prob_pct}%), RH${d.rh_avg_pct}%`)
     .join(' | ');
+}
+
+// ---------------------------------------------------------------------------
+// AI provider: Gemini (default) or Claude. The request body is built here and
+// the HTTP node only posts it, so switching provider is one setting.
+// ---------------------------------------------------------------------------
+
+/** Request body for the configured AI provider. */
+function buildAiRequest(cfg, userPrompt) {
+  const provider = String(cfg.AI_PROVIDER || 'gemini').toLowerCase();
+  if (provider === 'claude') {
+    return {
+      model: cfg.CLAUDE_MODEL,
+      max_tokens: 16000,
+      thinking: { type: 'adaptive' },
+      output_config: { effort: cfg.CLAUDE_EFFORT || 'medium', format: { type: 'json_schema', schema: cfg.ADVISORY_SCHEMA } },
+      fallbacks: 'default',
+      system: [{ type: 'text', text: cfg.SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+      messages: [{ role: 'user', content: userPrompt }],
+    };
+  }
+  return {
+    systemInstruction: { parts: [{ text: cfg.SYSTEM_PROMPT }] },
+    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseJsonSchema: cfg.ADVISORY_SCHEMA,
+      maxOutputTokens: 8192,
+    },
+  };
+}
+
+/**
+ * Parse a Gemini or Claude response (or an n8n error item) into
+ * { decision, model, input_tokens, output_tokens }. Throws with a short reason.
+ */
+function parseAiResponse(res) {
+  res = res || {};
+  if (res.error) {
+    const e = res.error;
+    const msg = typeof e === 'string' ? e : `${e.status || e.type || e.code || ''} ${e.message || JSON.stringify(e)}`;
+    throw new Error(`api_error: ${msg.trim()}`.slice(0, 300));
+  }
+  let text = '';
+  let model = res.modelVersion || res.model || '';
+  let input = '';
+  let output = '';
+  if (Array.isArray(res.candidates) || res.promptFeedback) {
+    // Gemini generateContent
+    if (res.promptFeedback && res.promptFeedback.blockReason) throw new Error(`blocked: ${res.promptFeedback.blockReason}`);
+    const c = (res.candidates || [])[0];
+    if (!c) throw new Error('no_candidate');
+    if (c.finishReason && !['STOP', 'FINISH_REASON_UNSPECIFIED'].includes(c.finishReason)) throw new Error(`finish_reason: ${c.finishReason}`);
+    text = ((c.content && c.content.parts) || []).filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+    const u = res.usageMetadata || {};
+    input = u.promptTokenCount ?? '';
+    output = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) || '';
+  } else {
+    // Claude Messages API
+    if (res.stop_reason === 'refusal') throw new Error(`refusal: ${JSON.stringify(res.stop_details || {})}`);
+    if (res.stop_reason === 'max_tokens') throw new Error('max_tokens');
+    const block = (res.content || []).find((b) => b.type === 'text');
+    text = block ? block.text : '';
+    if (res.usage) { input = res.usage.input_tokens; output = res.usage.output_tokens; }
+  }
+  if (!text.trim()) throw new Error('empty_response');
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  let decision;
+  try { decision = JSON.parse(cleaned); } catch (e) { throw new Error('bad_json'); }
+  return { decision, model, input_tokens: input, output_tokens: output };
 }
 
 function wordCount(s) {

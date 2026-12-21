@@ -1,6 +1,6 @@
 // n8n Code node "Parse & Validate" (Run Once for Each Item)
-// Input: Claude Messages API response for one farmer.
-// Output: the decision, a safe fallback if Claude failed, and the WhatsApp
+// Input: the AI response (Gemini or Claude) for one farmer.
+// Output: the decision, a safe fallback if the AI step failed, and the WhatsApp
 // payload plus the route the Delivery Router should take.
 /* @include helpers */
 
@@ -11,15 +11,17 @@ const MAX_WORDS = 135; // prompt asks for 120; small tolerance
 
 let out = null;
 let error = null;
+let meta = { model: '', input_tokens: '', output_tokens: '' };
 
 try {
-  if (res.error) throw new Error(`api_error: ${res.error.type || ''} ${res.error.message || JSON.stringify(res.error)}`);
-  if (res.stop_reason === 'refusal') throw new Error(`refusal: ${JSON.stringify(res.stop_details || {})}`);
-  if (res.stop_reason === 'max_tokens') throw new Error('max_tokens');
-  const textBlock = (res.content || []).find((b) => b.type === 'text'); // thinking blocks come first
-  if (!textBlock) throw new Error('no_text_block');
-  out = JSON.parse(textBlock.text);
+  const parsed = parseAiResponse(res);
+  meta = parsed;
+  out = parsed.decision;
+  if (!out || typeof out !== 'object') throw new Error('bad_json');
   if (!['HOLD', 'SELL', 'FARM_ALERT'].includes(out.action)) throw new Error(`bad_action: ${out.action}`);
+  if (!['LOW', 'MEDIUM', 'HIGH'].includes(out.priority)) out.priority = 'MEDIUM';
+  if (typeof out.reasoning_en !== 'string') out.reasoning_en = '';
+  if (!Array.isArray(out.data_gaps)) out.data_gaps = [];
   if (!out.whatsapp_hi || !String(out.whatsapp_hi).trim()) throw new Error('empty_message');
   const words = wordCount(out.whatsapp_hi);
   if (words > MAX_WORDS) throw new Error(`message_too_long: ${words} words`);
@@ -113,8 +115,8 @@ return {
     route,
     template_name: templateName,
     wa_payload: waPayload,
-    model: res.model || '',
-    input_tokens: res.usage ? res.usage.input_tokens : '',
-    output_tokens: res.usage ? res.usage.output_tokens : '',
+    model: meta.model || '',
+    input_tokens: meta.input_tokens,
+    output_tokens: meta.output_tokens,
   },
 };

@@ -7,7 +7,7 @@
 const cfg = $('Config').first().json;
 const today = todayIST();
 const agm = $('Agmarknet Prices').first().json || {};
-const wx = $('OpenWeather Forecast').first().json || {};
+const wx = $('Weather Forecast').first().json || {};
 
 const { markets, best, avg } = summarizeMandis(agm.records || [], cfg.MANDIS, cfg.STATE);
 const forecast = dailyForecast(wx);

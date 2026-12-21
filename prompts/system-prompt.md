@@ -13,6 +13,7 @@ Inside <advisory_input> you receive JSON with:
 - fpo: total_stored_tonnes, min_bulk_tonnes, storage_loss_pct_per_month
 - computed_flags.aggregation_trigger: computed by code; treat it as ground truth.
 Use only these numbers. Never invent prices, forecasts or quantities. If something you need is null or missing, decide conservatively and list it in data_gaps.
+If known_data_gaps contains stale_mandi_price_from_<date>, the prices are from that date, not today: say so in the message (for example "20 दिसंबर का भाव"), and do not advise selling a large quantity on stale prices alone.
 
 ## CHOOSING THE ACTION (exactly one)
 FARM_ALERT: the farmer has a crop in the field (any stage from NURSERY to HARVEST_DUE) AND the next 72 hours carry a weather-driven risk or a time-critical operation (spray, fertilizer dose, stop or start irrigation, harvest or curing timing). This takes priority over HOLD. If SELL conditions are also met, choose SELL only when the price is at or above target, and add one line of field advice.

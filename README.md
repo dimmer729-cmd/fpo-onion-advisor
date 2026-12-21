@@ -1,4 +1,4 @@
-# FPO Onion Advisor: WhatsApp + Claude advisory agent
+# FPO Onion Advisor: WhatsApp + AI advisory agent (Gemini free tier)
 
 A complete, ready-to-import system for a Farmer Producer Organization (FPO) of onion farmers. Every morning at **06:30 IST** each farmer gets a short **Hindi WhatsApp message** with one clear decision:
 
@@ -8,9 +8,13 @@ A complete, ready-to-import system for a Farmer Producer Organization (FPO) of o
 | **SELL** | Target price reached, or waiting no longer beats storage losses. Suggests a quantity (staggered selling). |
 | **FARM_ALERT** | Crop in the field and the next 72 hours carry a weather risk or a time-critical job (spray, fertilizer, irrigation, harvest). |
 
-When the best mandi price crosses a farmer's target **and** total FPO stock is above the minimum bulk volume, the FPO coordinator gets a **bulk-lot alert** to sell directly to supermarkets or processors, without middlemen. Farmers answer with buttons (*बेचना है / रोकना है / सवाल पूछना है*) or type questions, which Claude answers in Hindi.
+When the best mandi price crosses a farmer's target **and** total FPO stock is above the minimum bulk volume, the FPO coordinator gets a **bulk-lot alert** to sell directly to supermarkets or processors, without middlemen. Farmers answer with buttons (*बेचना है / रोकना है / सवाल पूछना है*) or type questions, which the AI answers in Hindi.
 
-**Stack:** n8n · Agmarknet (data.gov.in) · OpenWeather · Google Sheets · Claude API · WhatsApp Business Cloud API
+**Stack:** n8n · Agmarknet (data.gov.in, live mandi prices) · Open-Meteo (live weather, no key) · Google Sheets · Google Gemini API (free tier) · WhatsApp Business Cloud API
+
+The AI provider is a setting: `AI_PROVIDER` is `gemini` (default, free tier) or `claude`. Weather is `WEATHER_PROVIDER`: `openmeteo` (default, no key) or `openweather`.
+
+**Running cost with the defaults: ₹0 for software and APIs** (free VM, Gemini free tier, Open-Meteo, data.gov.in), plus Meta's per-message WhatsApp charges.
 
 ---
 
@@ -27,8 +31,8 @@ sheets/
   schema.json               single source of truth for the columns
 whatsapp/templates.json   5 message templates to get approved by Meta
 prompts/
-  system-prompt.md          the Claude agent's system prompt
-  advisory-schema.json      JSON schema Claude's answer must match (structured outputs)
+  system-prompt.md          the AI agent's system prompt
+  advisory-schema.json      JSON schema the AI's answer must match (structured outputs)
 config/settings.example.json   all non-secret settings (copy to settings.json)
 src/                      the JavaScript inside every n8n Code node (edit here, then build)
 scripts/
@@ -37,7 +41,11 @@ scripts/
   create-whatsapp-templates.js   submits the templates to Meta
   make-credentials.js       creates n8n credentials from environment variables (self-hosted)
   e2e-n8n.js                runs the real workflows inside n8n with mocked external services
-test/                     54 unit/contract tests (npm test)
+test/                     60 unit/contract tests (npm test)
+deploy/
+  setup-vm.sh               one-command server setup (Docker, HTTPS, import)
+  add-keys.sh               stores API keys in n8n's encrypted store (hidden prompts)
+  update.sh                 pull, rebuild, re-import
 docker-compose.yml, Caddyfile, .env.example   self-hosted n8n with automatic HTTPS
 ```
 
@@ -49,10 +57,10 @@ docker-compose.yml, Caddyfile, .env.example   self-hosted n8n with automatic HTT
 flowchart TD
     subgraph A["FPO 1 · Daily Onion Advisory (06:30 IST)"]
         A1[Schedule 30 6 * * *] --> A2[Config] --> A3[Read Farmers]
-        A3 --> A4[Agmarknet Prices] --> A5[OpenWeather Forecast] --> A6[Read Price History]
+        A3 --> A4[Agmarknet Prices] --> A5[Weather Forecast<br/>Open-Meteo] --> A6[Read Price History]
         A6 --> A7[Build Farmer Context<br/>stage · trend · FPO stock · aggregation trigger]
         A7 --> A7b[Make/Save Price History row]
-        A7 --> A8[Claude Advisory<br/>1 call per farmer] --> A9[Parse & Validate<br/>fallback · limits · code wins on trigger]
+        A7 --> A8[AI Advisory · Gemini<br/>1 call per farmer, paced] --> A9[Parse & Validate<br/>fallback · limits · code wins on trigger]
         A9 --> A10{Delivery Router}
         A10 -->|wrote in last 24 h| A11[WhatsApp Interactive]
         A10 -->|otherwise| A12[WhatsApp Template]
@@ -66,7 +74,7 @@ flowchart TD
         B1[POST event] --> B2[Normalize] --> B3{Event Type}
         B3 -->|status| B4[Update Delivery Status]
         B3 -->|message| B5[Read Farmers + Price History] --> B6[Match Farmer & Plan] --> B7{Intent Router}
-        B7 -->|free text| B8[Claude Answer] --> B9[Send QA Reply] --> B10[Append QA Log]
+        B7 -->|free text| B8[AI Answer] --> B9[Send QA Reply] --> B10[Append QA Log]
         B7 -->|buttons, media, unknown| B11[Send Reply]
         B6 --> B12[Coordinator Alerts] & B13[Update Farmers] & B14[Mark Reply in Log]
     end
@@ -74,11 +82,13 @@ flowchart TD
 
 Design choices:
 
-* **Code does the arithmetic, Claude does the judgement and the Hindi.** Crop stage, 7-day price change, FPO stock and the buyer-aggregation trigger are computed in code. If Claude's `aggregation_alert` disagrees, the code value wins and the row is flagged `aggregation_mismatch`.
+* **Code does the arithmetic, the AI does the judgement and the Hindi.** Crop stage, 7-day price change, FPO stock and the buyer-aggregation trigger are computed in code. If the model's `aggregation_alert` disagrees, the code value wins and the row is flagged `aggregation_mismatch`.
 * **WhatsApp's 24-hour rule is handled.** A farmer who wrote to you in the last 24 hours gets a button message (free). Everyone else gets an approved **template** (Meta requires this for business-initiated messages).
-* **Farmers always get something.** If Claude errors, refuses or returns bad output, a short fallback message with today's price is sent and the row is marked `needs_review`.
-* **Chemicals come only from a vetted list.** Claude may name only products and doses in `APPROVED_INPUTS`, which your KVK or agronomist fills in. Until then it tells farmers to consult the KVK.
-* **Claude settings:** model `claude-opus-5-5`, adaptive thinking, effort `medium`, JSON-schema structured output, prompt caching on the system prompt. Server-side refusal fallback (`fallbacks: "default"`) is on, so a false safety refusal is retried on a fallback model in the same call. Remove that field and the `anthropic-beta` header from the **Claude Advisory** and **Claude Answer** nodes if you don't want it.
+* **Farmers always get something.** If the AI errors (for example a free-tier quota error), refuses or returns bad output, a short fallback message with today's price is sent and the row is marked `needs_review`.
+* **Chemicals come only from a vetted list.** The AI may name only products and doses in `APPROVED_INPUTS`, which your KVK or agronomist fills in. Until then it tells farmers to consult the KVK.
+* **Gemini settings (default):** model `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), JSON output forced with `responseJsonSchema`, system prompt as `systemInstruction`. The **AI Advisory** node sends one request at a time, `AI_REQUESTS_PER_MINUTE` per minute (default 8), and retries 3 times, so 15 farmers take about 2 minutes and stay inside the free-tier limits. If a quota error still gets through, that farmer gets the fallback message and the row is marked `needs_review`.
+* **Live data:** mandi prices come from Agmarknet's daily file on data.gov.in. It fills in during the day (often around 10:30 IST), so at 06:30 it may have nothing yet for your mandis. The workflow then uses the last saved prices (up to 3 days old) from `Price_History`, tells the model they are old, and the message says which day's price it is. Weather is a live Open-Meteo 5-day forecast for `LAT` / `LON`.
+* **Claude instead of Gemini:** set `AI_PROVIDER` to `claude` (model `CLAUDE_MODEL`, adaptive thinking, structured outputs, prompt caching) and add the **Anthropic API Key** credential.
 
 ---
 
@@ -91,8 +101,9 @@ Plan for about half a day, plus Meta's template approval time.
 | What | Where | Used as |
 |---|---|---|
 | data.gov.in API key | data.gov.in → sign in → *My Account* → API key | credential **data.gov.in API Key** |
-| OpenWeather API key (free tier is enough) | openweathermap.org → API keys | credential **OpenWeather API Key** |
-| Anthropic API key | console.anthropic.com → API keys | credential **Anthropic API Key** |
+| Gemini API key (free, no card) | aistudio.google.com → **Get API key** → create key | credential **Gemini API Key** |
+| Weather | nothing: Open-Meteo needs no key. (Only if you set `WEATHER_PROVIDER` to `openweather`: an OpenWeather key.) | |
+| A server | a free VM (Oracle Cloud Always Free or Google Cloud e2-micro) or any small VPS. See **Hosting** below. | |
 | WhatsApp Business Cloud API | developers.facebook.com → create app → add WhatsApp. Note the **Phone number ID** and **WhatsApp Business Account ID**. Create a **System User** in Business Settings and generate a **permanent token** with `whatsapp_business_messaging` and `whatsapp_business_management`. | credential **WhatsApp Cloud API Token** |
 | Google account | for the spreadsheet | credential **FPO Google Sheets** (OAuth) |
 | n8n | n8n Cloud, or self-hosted with the included `docker-compose.yml` | |
@@ -130,16 +141,16 @@ npm test
 npm run simulate
 ```
 
-That uses sample data and a mock Claude. With real keys it uses live prices, weather, Claude and your own farmer list:
+That uses sample data and a mock AI. Add keys and `LIVE_WEATHER=1` to use live prices, live weather, real Gemini and your own farmer list:
 
 ```bash
-DATAGOV_API_KEY=... OPENWEATHER_API_KEY=... ANTHROPIC_API_KEY=... FARMERS_CSV=path/to/Farmers.csv npm run simulate
+DATAGOV_API_KEY=... GEMINI_API_KEY=... LIVE_WEATHER=1 FARMERS_CSV=path/to/Farmers.csv npm run simulate
 ```
 
 Export the Farmers tab as CSV for `FARMERS_CSV`. Nothing is sent and the output is saved in `out/`. To try a farmer question:
 
 ```bash
-ANTHROPIC_API_KEY=... npm run simulate:replies -- "F002: पत्तों पर बैंगनी धब्बे हैं, क्या करें?"
+GEMINI_API_KEY=... npm run simulate:replies -- "F002: पत्तों पर बैंगनी धब्बे हैं, क्या करें?"
 ```
 
 ### 4. Get the WhatsApp templates approved
@@ -152,44 +163,17 @@ This submits the 5 templates in `whatsapp/templates.json` (Hindi, category Utili
 
 ### 5. Install n8n and import
 
-**Option A: self-hosted (Docker).** You need a server with a domain name pointing at it, and ports 80 and 443 open.
+**Option A: your own server (recommended, free).** Follow **Hosting** below. The setup script installs everything and imports the workflows, and `deploy/add-keys.sh` stores the keys. Then continue with the Google Sheets credential (end of this step) and steps 6–7.
 
-```bash
-cp .env.example .env
-```
-
-Set `DOMAIN` and `N8N_ENCRYPTION_KEY` in `.env` (`openssl rand -hex 32` makes a good key). Then:
-
-```bash
-docker compose up -d
-```
-
-Open `https://<DOMAIN>` and create the owner account. Import the workflows and the four API-key credentials from the command line:
-
-```bash
-docker compose exec n8n n8n import:workflow --separate --input=/files/workflows
-```
-
-```bash
-ANTHROPIC_API_KEY=... WA_TOKEN=... DATAGOV_API_KEY=... OPENWEATHER_API_KEY=... npm run credentials
-```
-
-```bash
-docker compose exec n8n n8n import:credentials --input=/files/credentials/credentials.local.json
-```
-
-```bash
-rm n8n/credentials/credentials.local.json
-```
+Manual alternative on any Docker host: `cp .env.example .env` (set `DOMAIN`, `N8N_ENCRYPTION_KEY`), then `docker compose up -d`, then `docker compose exec n8n n8n import:workflow --separate --input=/files/workflows`, then `npm run credentials` with the keys in the environment, then `docker compose exec n8n n8n import:credentials --input=/files/credentials/credentials.local.json`, then delete that file.
 
 **Option B: n8n Cloud (or any n8n UI).** *Workflows → ⋯ → Import from File* for each of the three JSON files. Then create the credentials in *Credentials → Add credential*:
 
 | Credential name | Type | Fields |
 |---|---|---|
-| Anthropic API Key | Header Auth | Name `x-api-key`, Value = your key |
+| Gemini API Key | Header Auth | Name `x-goog-api-key`, Value = your key |
 | WhatsApp Cloud API Token | Header Auth | Name `Authorization`, Value `Bearer <token>` |
 | data.gov.in API Key | Query Auth | Name `api-key`, Value = your key |
-| OpenWeather API Key | Query Auth | Name `appid`, Value = your key |
 
 Open each HTTP node that shows a credential warning and select the matching credential. In the UI import, also open each workflow's **Settings → Error workflow** and choose **FPO 3 · Error Alerts**. The CLI import sets this automatically.
 
@@ -211,13 +195,68 @@ Open each HTTP node that shows a credential warning and select the matching cred
 
 ---
 
+## Hosting
+
+n8n has to run all day on a machine with a public HTTPS address, because Meta sends farmer replies to its webhook. The cheapest reliable choice is a small free Linux VM with the included Docker setup (n8n + Caddy for automatic HTTPS).
+
+| Where | Cost | Notes |
+|---|---|---|
+| **Oracle Cloud Always Free** | ₹0 | Ampere ARM VM, up to 4 CPUs / 24 GB RAM. Mumbai and Hyderabad regions. Needs a card for sign-up (not charged). Free capacity is sometimes "out of host capacity": retry later or try another availability domain. |
+| **Google Cloud e2-micro** | ₹0 | 1 e2-micro in `us-west1`, `us-central1` or `us-east1` only (not India), 1 GB RAM, so the script adds swap. The delay from the US is fine for a daily job. |
+| Any VPS (DigitalOcean, Hetzner, Hostinger, …) | ~₹400–600/month | 1–2 GB RAM is enough. |
+| n8n Cloud | paid after the trial | No server to manage: use Option B in step 5. |
+
+### 1. Create the VM
+
+* **Oracle:** Compute → Instances → *Create instance*. Image **Canonical Ubuntu 24.04**, shape **VM.Standard.A1.Flex** (1 OCPU / 6 GB is plenty). Save the SSH key. Then go to the instance's subnet → *Security List* → *Add Ingress Rules*: source `0.0.0.0/0`, TCP, destination ports `80,443`.
+* **Google Cloud:** Compute Engine → *Create instance*. Region `us-central1`, machine **e2-micro**, boot disk **Ubuntu 24.04 LTS**, *standard persistent disk* 30 GB. Tick **Allow HTTP traffic** and **Allow HTTPS traffic**.
+
+### 2. Run the setup script
+
+SSH into the VM (Oracle: `ssh ubuntu@<public-ip>`; Google: the *SSH* button), then:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dimmer729-cmd/fpo-onion-advisor/main/deploy/setup-vm.sh | sudo bash
+```
+
+It adds swap, installs Docker, opens ports 80/443 on the VM, clones this repo to `/opt/fpo-onion-advisor`, writes `.env` with a fresh encryption key, starts n8n + Caddy and imports the three workflows. With no domain of your own it uses a free **sslip.io** name made from the IP (e.g. `https://140-238-1-2.sslip.io`), which gets a real Let's Encrypt certificate. To use your own domain, point an A record at the VM and run the script with `DOMAIN=n8n.yourfpo.in` after `sudo`, e.g. `curl … | sudo DOMAIN=n8n.yourfpo.in bash`.
+
+**Open the printed URL straight away and create the owner account**: until you do, anyone who finds the URL could.
+
+### 3. Settings and keys
+
+```bash
+sudo nano /opt/fpo-onion-advisor/config/settings.json
+```
+
+Fill it in as in step 2 of the setup (sheet ID, phones, WhatsApp IDs, mandis, location), then rebuild and re-import:
+
+```bash
+sudo bash /opt/fpo-onion-advisor/deploy/update.sh
+```
+
+Store the API keys (hidden prompts; the keys go only into n8n's encrypted store):
+
+```bash
+sudo bash /opt/fpo-onion-advisor/deploy/add-keys.sh
+```
+
+Then continue with the Google Sheets credential (end of step 5) and steps 6–7. For Google sign-in, add `https://<your-domain>/rest/oauth2-credential/callback` as an authorized redirect URI in your Google Cloud OAuth client. If Google refuses the sslip.io address, use a free DuckDNS name or your own domain.
+
+### Looking after it
+
+* **Back up** `/opt/fpo-onion-advisor/.env` (the encryption key) somewhere safe. The farmer data lives in Google Sheets.
+* **Updates:** `sudo bash /opt/fpo-onion-advisor/deploy/update.sh` pulls the latest code, rebuilds and re-imports. Check afterwards that the three workflows are still active.
+* **Logs:** `cd /opt/fpo-onion-advisor && sudo docker compose logs -f n8n`.
+* The containers restart on their own after a reboot.
+
 ## Daily operation
 
 * **Update stock** in `Farmers.stored_qty_tonnes` when a farmer sells. SELL button taps also reach the coordinator on WhatsApp.
 * **Review weekly:** filter `Advisory_Logs` on `needs_review = TRUE` (AI fallback, send failure or aggregation mismatch) and `delivery_status = failed`.
 * **Bulk lot:** the coordinator receives `fpo_bulk_alert` with the eligible farmers and tonnage, then calls institutional buyers. Nothing is committed to a buyer automatically.
 * **Question limit:** each farmer can ask up to `MAX_QUESTIONS_PER_FARMER_PER_DAY` (default 10) free-text questions a day, to control cost.
-* **Cost estimate:** about 15 Claude calls a day plus questions. On Claude Opus 5.5 ($4 / $20 per million input/output tokens) that is roughly $10–25 a month. To halve it, set `CLAUDE_MODEL` to `claude-sonnet-5-5`. WhatsApp template messages are charged per message by Meta; replies inside the 24-hour window are free.
+* **Cost estimate:** about 15 AI calls a day plus farmer questions, which fits the Gemini free tier. The free tier is best-effort: Google can change its limits, and inputs on the free tier may be used to improve Google's products (the AI gets farmer names, villages and crop data, never phone numbers). For stricter privacy or guaranteed capacity, enable billing on the Gemini project or switch `AI_PROVIDER` to `claude`. WhatsApp template messages are charged per message by Meta; replies inside the 24-hour window are free.
 
 ## Changing things
 
@@ -266,6 +305,8 @@ The e2e script swaps every external node (HTTP, Google Sheets, triggers) for a m
 
 ## Known limits
 
-* Prices come from Agmarknet's daily feed. The 7-day trend needs a week of `Price_History`, so for the first days `change_7d_pct` is empty and Claude is told so.
-* One weather forecast is used for the whole cluster (`LAT` / `LON`). If farmers are more than about 20 km apart, use per-farmer `lat` / `lon`; this is a small change in *Build Farmer Context* and *OpenWeather Forecast*.
-* Voice notes and photos get a "please type" reply. Photo-based pest diagnosis with Claude vision is a natural next step.
+* Prices come from Agmarknet's daily feed. The 7-day trend needs a week of `Price_History`, so for the first days `change_7d_pct` is empty and the AI is told so.
+* One weather forecast is used for the whole cluster (`LAT` / `LON`). If farmers are more than about 20 km apart, use per-farmer `lat` / `lon`; this is a small change in *Build Farmer Context* and *Weather Forecast*.
+* Open-Meteo's free API is for non-commercial use. A farmer collective getting advice is usually fine. If your FPO uses it commercially at scale, take an Open-Meteo API plan, or set `WEATHER_PROVIDER` to `openweather`.
+* The Gemini model ID changes over time. If calls fail with *model not found*, check the current Flash / Flash-Lite ID in Google AI Studio and update `GEMINI_MODEL`.
+* Voice notes and photos get a "please type" reply. Photo-based pest diagnosis with Gemini's image input is a natural next step.

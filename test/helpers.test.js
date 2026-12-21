@@ -8,7 +8,7 @@ const fx = require('./fixtures');
 // Load the helper functions the same way n8n sees them: as plain script text.
 const src = fs.readFileSync(path.join(__dirname, '../src/lib/helpers.js'), 'utf8');
 // eslint-disable-next-line no-new-func
-const H = new Function(`${src}; return { num, todayIST, toISODate, daysBetween, normalizePhone, yes, cropStage, summarizeMandis, priceTrend, dailyForecast, wordCount, toTemplateText, waTemplate, waInteractive, recipient, inServiceWindow, firstName, BUTTONS };`)();
+const H = new Function(`${src}; return { num, todayIST, toISODate, daysBetween, normalizePhone, yes, cropStage, summarizeMandis, priceTrend, dailyForecast, buildAiRequest, parseAiResponse, wordCount, toTemplateText, waTemplate, waInteractive, recipient, inServiceWindow, firstName, BUTTONS };`)();
 
 test('num handles sheet and API values', () => {
   assert.equal(H.num('2,350'), 2350);
@@ -83,6 +83,44 @@ test('dailyForecast groups 3-hour slots into IST days with rain totals', () => {
   assert.ok(rainy.rain_mm > 0, 'day +2 has rain');
   assert.ok(rainy.rh_max_pct >= 88);
   assert.equal(days.find((d) => d.date === fx.iso(0)).rain_mm, 0);
+});
+
+test('dailyForecast reads Open-Meteo daily data and drops past days', () => {
+  const days = H.dailyForecast(fx.openmeteo());
+  assert.equal(days.length, 5);
+  assert.equal(days[0].date, fx.iso(0));
+  const rainy = days.find((d) => d.date === fx.iso(2));
+  assert.equal(rainy.rain_mm, 6.4);
+  assert.equal(rainy.rain_prob_pct, 80);
+  assert.equal(rainy.rh_max_pct, 94);
+  assert.equal(days[0].rain_mm, 0);
+});
+
+test('parseAiResponse handles Gemini, Claude and error shapes', () => {
+  const d = { farmer_id: 'F001', action: 'HOLD' };
+  const g = H.parseAiResponse(fx.geminiResponse(d));
+  assert.deepEqual(g.decision, d);
+  assert.equal(g.model, 'gemini-3.5-flash-lite');
+  assert.equal(g.input_tokens, 3100);
+  assert.equal(g.output_tokens, 820);
+  const c = H.parseAiResponse(fx.claudeResponse(d));
+  assert.deepEqual(c.decision, d);
+  assert.equal(c.model, 'claude-opus-5-5');
+  const fenced = { candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(d) + '\n```' }] }, finishReason: 'STOP' }] };
+  assert.deepEqual(H.parseAiResponse(fenced).decision, d);
+  assert.throws(() => H.parseAiResponse({ error: { message: 'quota' } }), /api_error/);
+  assert.throws(() => H.parseAiResponse({ candidates: [] }), /no_candidate/);
+  assert.throws(() => H.parseAiResponse({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }), /finish_reason/);
+});
+
+test('buildAiRequest builds Gemini by default and Claude on request', () => {
+  const cfg = { SYSTEM_PROMPT: 'sys', ADVISORY_SCHEMA: { type: 'object' }, CLAUDE_MODEL: 'claude-opus-5-5' };
+  const g = H.buildAiRequest(cfg, 'hi');
+  assert.equal(g.systemInstruction.parts[0].text, 'sys');
+  assert.equal(g.contents[0].parts[0].text, 'hi');
+  assert.deepEqual(g.generationConfig.responseJsonSchema, { type: 'object' });
+  const c = H.buildAiRequest({ ...cfg, AI_PROVIDER: 'claude' }, 'hi');
+  assert.equal(c.messages[0].content, 'hi');
 });
 
 test('toTemplateText strips newlines and enforces length', () => {
