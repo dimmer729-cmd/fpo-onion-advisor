@@ -1,81 +1,225 @@
 'use strict';
-// The web app (/api/advice): live data + AI advice, nothing stored or sent.
+// The web app (/api/advice, /api/place): places, mandi prices, storage plan,
+// language and AI advice. All external services are faked.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fx = require('./fixtures');
 const advice = require('../server/advice');
+const { merge, normalize, market } = require('../server/market');
+const { geo, mandiQueries, sameDistrict, distanceKm, _clear: clearGeo } = require('../server/geo');
+const { storagePlan, seasonFromMonth } = require('../server/storage');
+const { findState, STATES, LANGUAGES } = require('../server/states');
+const i18n = require('../public/i18n');
 const { webappProblems } = require('../server/config');
 
-function svc(o = {}) {
-  const calls = { agm: 0, wx: 0, ai: [] };
+const NOW = Date.parse('2026-12-21T06:00:00Z'); // 11:30 IST
+const day = (n) => new Date(NOW + 5.5 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
+const P = {
+  Lasalgaon: { lat: 20.14, lon: 74.24 }, Nashik: { lat: 20.0, lon: 73.79 }, Manmad: { lat: 20.25, lon: 74.44 },
+  Pune: { lat: 18.52, lon: 73.85 }, Kurnool: { lat: 15.83, lon: 78.04 }, Pattikonda: { lat: 15.39, lon: 77.5 }, Davangere: { lat: 14.46, lon: 75.92 },
+};
+
+function fakeGeo() {
+  const calls = [];
   return {
     calls,
-    agmarknet: async () => { calls.agm += 1; return o.agm ? o.agm() : fx.agmarknet(); },
-    weather: async (cfg) => { calls.wx += 1; calls.lat = cfg.LAT; return fx.openmeteo(); },
-    ai: async (cfg, req) => { calls.ai.push(req); return o.ai ? o.ai(req) : fx.mockAi(req); },
+    async pin(code) { return code === '422303' ? { found: true, state: 'Maharashtra', district: 'Nashik', mandal: 'Niphad', villages: ['Lasalgaon'] } : { found: false }; },
+    async locate(p) {
+      calls.push(p);
+      if (Number.isFinite(p.lat)) return { lat: p.lat, lon: p.lon, precision: 'gps', label: 'GPS' };
+      const hit = P[p.village] || P[p.mandal];
+      if (hit) return { ...hit, precision: 'village', label: p.village };
+      return P[p.district] ? { ...P[p.district], precision: 'district', label: p.district } : null;
+    },
+    async districtCentre(d) { return P[d] || null; },
+    async mandi(m) { const k = Object.keys(P).find((x) => m.market.includes(x)); return k ? { ...P[k], approx: false, taluka: k } : null; },
+  };
+}
+const row = (market, district, modal, n, state = 'Maharashtra') => ({ market, district, state, variety: 'Red', date: day(n), min: modal - 300, max: modal + 300, modal });
+function fakeMarket(o = {}) {
+  const calls = [];
+  const data = {
+    Maharashtra: [row('APMC Lasalgaon', 'Nashik', 1900, 0), row('APMC Lasalgaon', 'Nashik', 2100, 6), row('APMC Manmad', 'Nashik', 1700, 1), row('APMC Pune', 'Pune', 2400, 0), row('Bad', 'Nashik', 10, 0)],
+    'Andhra Pradesh': [row('Kurnool APMC', 'Kurnool', 1750, 2, 'Andhra Pradesh')],
+    Karnataka: [row('Davangere APMC', 'Davangere', 3200, 2, 'Karnataka')],
+  };
+  return {
+    calls,
+    async prices(state, now) {
+      calls.push(state);
+      if (o.fail) throw new Error('Agmarknet: HTTP 429');
+      return { today: day(0), ...merge(data[state] || [], day(0)) };
+    },
+  };
+}
+function fakeSvc(o = {}) {
+  const calls = { ai: [], wx: [] };
+  return {
+    calls,
+    weather: async (cfg) => { calls.wx.push([cfg.LAT, cfg.LON]); return fx.openmeteo(); },
+    ai: async (cfg, req) => { calls.ai.push(req); return o.ai ? o.ai(req) : gemini({ action: 'HOLD', headline: 'रुको', advice: '1. रखें। 2. बेचें।', best_mandi: 'APMC Lasalgaon', sell_qty_tonnes: 0, hold_until_months: 9, target_price_rs_qtl: 2300, storage_tip: 'हवा', reasoning_en: 'ok' }); },
     whatsapp: async () => { throw new Error('the web app must never send WhatsApp'); },
   };
 }
+const gemini = (d) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(d) }] }, finishReason: 'STOP' }], modelVersion: 'test-model' });
+const aiInput = (req) => JSON.parse(req.contents[0].parts[0].text.replace(/^<advisory_input>\n|\n<\/advisory_input>$/g, ''));
+const run = (body, deps = {}) => advice.getAdvice(body, { env: { GEMINI_API_KEY: 'k' }, deps: { svc: fakeSvc(), geo: fakeGeo(), market: fakeMarket(), now: () => NOW, ...deps } });
+const STORED = { state: 'Maharashtra', district: 'Nashik', mandal: 'Niphad', village: 'Lasalgaon', crop_status: 'STORED', qty: 8, storage_type: 'CHAWL', season: 'RABI', months_stored: 3, condition: 'GOOD' };
 
-test('stored onions: prices, weather and AI advice come back; nothing is sent', async () => {
-  advice._clearCache();
-  const s = svc();
-  const r = await advice.getAdvice({ crop_status: 'STORED', stored_qty_tonnes: 8, storage_start_date: '2026-05-15', target_sell_price_rs_qtl: 2600, name: 'Ramesh' }, { env: {}, deps: { svc: s } });
+test.beforeEach(() => advice._clearCache());
+
+test('stored onions: nearest mandis first, storage plan, AI advice in the state language', async () => {
+  const svc = fakeSvc();
+  const r = await run(STORED, { svc });
+  assert.equal(r.lang, 'mr', 'Maharashtra → Marathi');
+  assert.equal(r.mandis[0].market, 'APMC Lasalgaon');
+  assert.equal(r.mandis[0].distance_km, 0);
+  assert.equal(r.mandis[0].per_tonne, 19000);
+  assert.equal(r.mandis[0].days_old, 0);
+  assert.equal(r.mandis[0].change_7d_pct, -9.5);
+  assert.match(r.mandis[0].maps_url, /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=APMC%20Lasalgaon/);
+  assert.ok(!r.mandis.some((m) => m.market === 'Bad'), 'outlier dropped');
+  assert.equal(r.storage.months_left, 3);
+  assert.equal(r.storage.scenarios.length, 3);
   assert.equal(r.advice.action, 'HOLD');
-  assert.match(r.advice.message_hi, /Ramesh/);
-  assert.equal(r.market.best_mandi.market, 'Lasalgaon');
-  assert.equal(r.weather.length, 5);
-  assert.equal(r.crop.status, 'STORED');
-  assert.ok(r.crop.months_in_storage > 7);
-  assert.equal(s.calls.ai.length, 1);
-  assert.ok(s.calls.ai[0].contents, 'Gemini request');
+  assert.equal(r.advice.hold_until_months, 3, 'capped to the safe months left');
+  assert.equal(r.advice.fallback, false);
+  const inp = aiInput(svc.calls.ai[0]);
+  assert.match(inp.output_language, /Marathi/);
+  assert.equal(inp.nearby_mandis[0].name, 'APMC Lasalgaon');
+  assert.equal(inp.storage.safe_months_total, 6);
+  assert.deepEqual(svc.calls.wx[0], [P.Lasalgaon.lat, P.Lasalgaon.lon]);
 });
 
-test('crop in field: stage from the transplant date', async () => {
-  advice._clearCache();
-  const t = new Date(Date.now() - 48 * 86400e3).toISOString().slice(0, 10);
-  const r = await advice.getAdvice({ crop_status: 'IN_FIELD', transplant_date: t }, { env: {}, deps: { svc: svc() } });
-  assert.equal(r.crop.status, 'IN_FIELD');
+test('language: Andhra Pradesh → Telugu; English or Hindi when chosen', async () => {
+  const a = await run({ state: 'Andhra Pradesh', district: 'Kurnool', crop_status: 'NONE' }, { svc: fakeSvc({ ai: () => ({ error: { message: 'down' } }) }) });
+  assert.equal(a.lang, 'te');
+  assert.match(a.advice.advice, /క్వింటాలుకు/, 'fallback text in Telugu');
+  assert.ok(!/[\u0900-\u097F]/.test(a.advice.advice), 'no Hindi script');
+  const svc = fakeSvc({ ai: () => gemini({ action: 'INFO', headline: 'x', advice: 'y', best_mandi: '', sell_qty_tonnes: 0, hold_until_months: 0, target_price_rs_qtl: 0, storage_tip: '', reasoning_en: '' }) });
+  const e = await run({ state: 'Andhra Pradesh', district: 'Kurnool', crop_status: 'NONE', lang: 'en' }, { svc });
+  assert.equal(e.lang, 'en');
+  assert.match(aiInput(svc.calls.ai[0]).output_language, /^English/);
+});
+
+test('few mandis nearby → neighbouring states are added', async () => {
+  const mkt = fakeMarket();
+  const r = await run({ state: 'Andhra Pradesh', district: 'Kurnool', village: 'Pattikonda', crop_status: 'NONE' }, { market: mkt });
+  assert.ok(mkt.calls.includes('Karnataka'));
+  assert.ok(r.mandis.some((m) => m.market === 'Davangere APMC' && m.state === 'Karnataka'));
+});
+
+test('PIN fills district and mandal; GPS coordinates are used as given', async () => {
+  const g = fakeGeo();
+  const r = await run({ state: 'Maharashtra', pin: '422303', crop_status: 'NONE' }, { geo: g });
+  assert.equal(r.place.district, 'Nashik');
+  assert.equal(r.place.mandal, 'Niphad');
+  const r2 = await run({ state: 'Maharashtra', lat: '20.25', lon: '74.44', crop_status: 'NONE' });
+  assert.equal(r2.place.precision, 'gps');
+  assert.equal(r2.mandis[0].market, 'APMC Manmad');
+});
+
+test('AI answers outside the facts are corrected or replaced by rules', async () => {
+  // HOLD although storage time is over → rules say SELL
+  const svc = fakeSvc();
+  const r = await run({ ...STORED, months_stored: 7 }, { svc });
+  assert.equal(r.storage.status, 'SELL_NOW');
+  assert.equal(r.advice.action, 'SELL');
+  assert.equal(r.advice.fallback, true);
+  assert.equal(r.advice.sell_qty_tonnes, 8);
+  assert.ok(r.notes.includes('fb_note'));
+  // unknown mandi and too much to sell are fixed
+  const d = advice.checkDecision({ action: 'SELL_PART', advice: 'x', best_mandi: 'Nowhere', sell_qty_tonnes: 99, hold_until_months: 1 }, { status: 'STORED', stored: { qty_tonnes: 8 } }, { status: 'OK', months_left: 2 }, [{ market: 'APMC Pune' }]);
+  assert.equal(d.sell_qty_tonnes, 8);
+  assert.equal(d.best_mandi, '');
+  assert.equal(advice.checkDecision({ action: 'SELL', advice: 'x' }, { status: 'IN_FIELD' }, null, []), null);
+});
+
+test('crop in the field and failures of prices/weather/place', async () => {
+  const t = new Date(NOW - 48 * 86400e3).toISOString().slice(0, 10);
+  const svc = fakeSvc({ ai: () => ({ error: { message: 'quota' } }) });
+  const r = await run({ state: 'Maharashtra', district: 'Nowhere', crop_status: 'IN_FIELD', transplant_date: t }, { svc, market: fakeMarket({ fail: true }) });
   assert.equal(r.crop.stage, 'VEGETATIVE');
-  assert.equal(r.advice.action, 'FARM_ALERT');
-});
-
-test('chosen mandis without a price today → all mandis of the state are used', async () => {
-  advice._clearCache();
-  const r = await advice.getAdvice({ crop_status: 'NONE', mandis: 'Nowhere' }, { env: {}, deps: { svc: svc() } });
-  assert.ok(r.market.best_mandi, 'falls back to the state');
-  assert.match(r.notes.join(' '), /all Maharashtra mandis/);
-});
-
-test('location from the form is used for the weather, and results are cached', async () => {
-  advice._clearCache();
-  const s = svc();
-  await advice.getAdvice({ crop_status: 'NONE', lat: '19.1', lon: '73.5' }, { env: {}, deps: { svc: s } });
-  await advice.getAdvice({ crop_status: 'NONE', lat: '19.1', lon: '73.5' }, { env: {}, deps: { svc: s } });
-  assert.equal(s.calls.lat, 19.1);
-  assert.equal(s.calls.agm, 1);
-  assert.equal(s.calls.wx, 1);
-});
-
-test('AI or price failures still give an answer with notes', async () => {
-  advice._clearCache();
-  const s = svc({ agm: () => ({ error: { message: 'HTTP 429' } }), ai: () => ({ error: { code: 429, message: 'quota' } }) });
-  const r = await advice.getAdvice({ crop_status: 'STORED', stored_qty_tonnes: 5 }, { env: {}, deps: { svc: s } });
-  assert.match(r.advice.error, /api_error/);
-  assert.ok(r.advice.message_hi.length > 0);
-  assert.match(r.notes.join(' '), /Mandi prices unavailable/);
-  assert.ok(r.data_gaps.includes('no_mandi_price'));
+  assert.equal(r.advice.action, 'PROTECT_CROP');
+  assert.deepEqual(r.mandis, []);
+  assert.ok(r.notes.includes('n_prices_error'));
+  assert.ok(r.notes.includes('n_place_unknown'));
+  assert.equal(svc.calls.wx.length, 0);
 });
 
 test('bad input is rejected with a clear message', () => {
-  const cfg = { MANDIS: [], LAT: 20, LON: 74, STATE: 'Maharashtra' };
-  assert.throws(() => advice.parseInput({ crop_status: 'X' }, cfg), /crop_status/);
-  assert.throws(() => advice.parseInput({ lat: 99 }, cfg), /range/);
-  assert.throws(() => advice.parseInput({ stored_qty_tonnes: -1 }, cfg), /range/);
-  const ok = advice.parseInput({ mandis: 'A, B,,<x>', name: '<b>x</b>', transplant_date: 'nope' }, cfg);
-  assert.deepEqual(ok.mandis, ['A', 'B', 'x']);
-  assert.ok(!/[<>]/.test(ok.farmer.name));
-  assert.equal(ok.farmer.transplant_date, '');
+  assert.throws(() => advice.parseInput({}), advice.InputError);
+  assert.throws(() => advice.parseInput({ state: 'Maharashtra', lat: 99, lon: 74 }), /lat/);
+  assert.throws(() => advice.parseInput({ state: 'Maharashtra', qty: -1 }), /quantity/);
+  const ok = advice.parseInput({ state: 'maharashtra', village: '<b>x</b>', qty: 50, qty_unit: 'quintal', storage_type: 'weird', pin: '12' });
+  assert.equal(ok.place.state, 'Maharashtra');
+  assert.ok(!/[<>]/.test(ok.place.village));
+  assert.equal(ok.stored.qty_tonnes, 5);
+  assert.equal(ok.stored.storage_type, 'CHAWL');
+  assert.equal(ok.place.pin, '');
+});
+
+test('storage plan: season, type, condition and weather', () => {
+  const p = storagePlan({ qty_tonnes: 10, season: 'RABI', storage_type: 'CHAWL', months_stored: 2, price_rs_qtl: 2000, month: 12 });
+  assert.equal(p.months_left, 4);
+  assert.equal(p.monthly_loss_pct, 4);
+  assert.deepEqual(p.scenarios[0], { months: 1, qty_left_tonnes: 9.6, loss_pct: 4, break_even_rs_qtl: 2080 });
+  assert.equal(storagePlan({ season: 'KHARIF', storage_type: 'HEAP', months_stored: 1 }).status, 'SELL_NOW');
+  assert.equal(storagePlan({ season: 'RABI', storage_type: 'CHAWL', condition: 'SPROUTING' }).months_left, 0.5);
+  assert.equal(storagePlan({ season: 'RABI', storage_type: 'CHAWL', month: 7 }).monthly_loss_pct, 6, 'monsoon');
+  assert.equal(seasonFromMonth(4), 'RABI');
+  assert.equal(seasonFromMonth(11), 'KHARIF');
+});
+
+test('market: both Agmarknet spellings, latest price per mandi and 7-day change', async () => {
+  const a = normalize({ Market: 'Junnar(Narayangaon) ', District: 'Pune', State: 'Maharashtra', Arrival_Date: '20/12/2026', Min_Price: 1000, Max_Price: 3500, Modal_Price: 2300, Variety: 'Other' });
+  const b = normalize({ market: 'Junnar(Narayangaon)', district: 'Pune', state: 'Maharashtra', arrival_date: '14/12/2026', min_price: 1500, max_price: 2500, modal_price: 2000 });
+  assert.equal(a.market, 'Junnar(Narayangaon)');
+  assert.equal(a.date, '2026-12-20');
+  const m = merge([a, b], '2026-12-21');
+  assert.equal(m.mandis.length, 1);
+  assert.equal(m.mandis[0].modal, 2300);
+  assert.equal(m.mandis[0].days_old, 1);
+  assert.equal(m.mandis[0].change_7d_pct, 15);
+  // fetches today + 7 days with the state's Agmarknet spelling
+  const urls = [];
+  const fetchImpl = async (u) => { urls.push(u); return new Response(JSON.stringify({ records: [] }), { status: 200 }); };
+  await market({ DATAGOV_API_KEY: 'k' }, fetchImpl).prices('Chhattisgarh', NOW);
+  assert.equal(urls.length, 9);
+  assert.ok(urls.every((u) => u.includes('Chattisgarh')));
+});
+
+test('geo: mandi names, district aliases, PIN lookup', async () => {
+  assert.deepEqual(mandiQueries('Junnar(Narayangaon) '), ['Narayangaon', 'Junnar']);
+  assert.deepEqual(mandiQueries('Amrawati(Frui & Veg. Market)'), ['Amrawati']);
+  assert.deepEqual(mandiQueries('Yerraguntla APMC'), ['Yerraguntla']);
+  assert.ok(sameDistrict('Ahmednagar', 'Ahilyanagar'));
+  assert.ok(sameDistrict('Chattrapati Sambhajinagar', 'Aurangabad'));
+  assert.ok(sameDistrict('Amarawati', 'Amravati'));
+  assert.ok(!sameDistrict('Nashik', 'Pune'));
+  assert.ok(Math.abs(distanceKm(P.Nashik, P.Pune) - 167) < 10);
+  clearGeo();
+  const fetchImpl = async (u) => new Response(JSON.stringify(u.includes('postalpincode')
+    ? [{ Status: 'Success', PostOffice: [{ Name: 'Lasalgaon', Block: 'Niphad', District: 'Nashik', State: 'Maharashtra' }, { Name: 'Vinchur', Block: 'Niphad', District: 'Nashik', State: 'Maharashtra' }] }]
+    : { results: [{ name: 'Lāsalgaon', latitude: 20.14, longitude: 74.24, admin1: 'Maharashtra', admin2: 'Nashik', admin3: 'Niphad' }, { name: 'Nashik', latitude: 20, longitude: 73.79, admin1: 'Maharashtra', admin2: 'Nashik' }] }), { status: 200 });
+  const g = geo(fetchImpl);
+  assert.deepEqual(await g.pin('422303'), { pin: '422303', found: true, state: 'Maharashtra', district: 'Nashik', mandal: 'Niphad', villages: ['Lasalgaon', 'Vinchur'] });
+  const here = await g.locate({ state: 'Maharashtra', district: 'Nashik', village: 'Lasalgaon' });
+  assert.equal(here.precision, 'village');
+  assert.equal(here.label, 'Lasalgaon, Niphad, Nashik');
+});
+
+test('states and translations are complete', () => {
+  assert.equal(findState('Andhra Pradesh').lang, 'te');
+  assert.equal(findState('Maharashtra').lang, 'mr');
+  assert.equal(findState('Chattisgarh').name, 'Chhattisgarh');
+  assert.equal(findState('Orissa').name, 'Odisha');
+  for (const s of STATES) assert.ok(LANGUAGES[s.lang], s.name);
+  const keys = Object.keys(i18n.T.en);
+  for (const l of i18n.UI_LANGS) assert.deepEqual(Object.keys(i18n.T[l]).filter((k) => !keys.includes(k)), [], l);
+  for (const l of i18n.UI_LANGS) assert.deepEqual(keys.filter((k) => !(k in i18n.T[l])), [], l);
+  assert.equal(i18n.t('te', 'days_ago', { n: 3 }), '3 రోజుల క్రితం');
+  assert.equal(i18n.t('pa', 'today'), 'Today', 'no UI translation → English');
 });
 
 test('web app needs only the AI key and the data.gov.in key', () => {
@@ -83,17 +227,21 @@ test('web app needs only the AI key and the data.gov.in key', () => {
   assert.equal(webappProblems({}).length, 2);
 });
 
-test('/api/advice: defaults, password, bad input', async () => {
+test('/api/advice and /api/place: states, password, bad input', async () => {
   const saved = { ...process.env };
   try {
     process.env.APP_PASSWORD = 'pw-1';
     const api = (await import('../api/advice.mjs')).default;
     const d = await (await api.fetch(new Request('https://x/api/advice'))).json();
-    assert.equal(d.state, 'Maharashtra');
+    assert.ok(d.states.some((s) => s.name === 'Telangana' && s.lang === 'te'));
     assert.equal(d.password_required, true);
     const post = (body, pw) => api.fetch(new Request('https://x/api/advice', { method: 'POST', body: JSON.stringify(body), headers: { 'x-app-password': pw || '' } }));
     assert.equal((await post({}, 'nope')).status, 401);
-    assert.equal((await post({ crop_status: 'X' }, 'pw-1')).status, 400);
+    const bad = await post({ state: 'Atlantis' }, 'pw-1');
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /state/);
+    const place = (await import('../api/place.mjs')).default;
+    assert.equal((await place.fetch(new Request('https://x/api/place?pin=12'))).status, 400);
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);

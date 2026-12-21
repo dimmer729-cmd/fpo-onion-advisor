@@ -503,6 +503,9 @@ function serverModule() {
     `exports.ADVISORY_SCHEMA = ${JSON.stringify(JSON.parse(read('prompts/advisory-schema.json')))};`,
     `exports.SETTINGS_EXAMPLE = ${JSON.stringify(example, null, 1)};`,
     `exports.OPEN_METEO_DAILY = ${JSON.stringify(OPEN_METEO_DAILY)};`,
+    `exports.HELPERS_SRC = ${JSON.stringify(HELPERS)};`,
+    `exports.WEB_PROMPT = ${JSON.stringify(read('prompts/web-system-prompt.md').trim())};`,
+    `exports.WEB_SCHEMA = ${JSON.stringify(JSON.parse(read('prompts/web-advice-schema.json')))};`,
     '',
   ].join('\n');
 }

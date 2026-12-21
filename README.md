@@ -35,6 +35,7 @@ whatsapp/templates.json   5 message templates to get approved by Meta
 prompts/
   system-prompt.md          the AI agent's system prompt
   advisory-schema.json      JSON schema the AI's answer must match (structured outputs)
+  web-system-prompt.md, web-advice-schema.json   the same for the web app
 config/settings.example.json   all non-secret settings (copy to settings.json)
 src/                      the JavaScript inside every n8n Code node (edit here, then build)
 scripts/
@@ -43,9 +44,10 @@ scripts/
   create-whatsapp-templates.js   submits the templates to Meta
   make-credentials.js       creates n8n credentials from environment variables (self-hosted)
   e2e-n8n.js                runs the real workflows inside n8n with mocked external services
-api/                      Vercel functions: advice.mjs (web app), cron/daily.mjs, whatsapp.mjs, health.mjs
-server/                   the Vercel runtime: runs the same src/ code as n8n (generated.js is built by npm run build)
-vercel.json, public/      Vercel config and the web app page (public/index.html)
+api/                      Vercel functions: advice.mjs + place.mjs (web app), cron/daily.mjs, whatsapp.mjs, health.mjs
+server/                   the Vercel runtime: runs the same src/ code as n8n (generated.js is built by npm run build);
+                          web app: advice.js, market.js (prices), geo.js (places), storage.js, states.js
+vercel.json, public/      Vercel config and the web app page (public/index.html, texts in public/i18n.js)
 test/                     82 unit/contract tests (npm test)
 deploy/
   setup-vm.sh               one-command server setup (Docker, HTTPS, import)
@@ -99,7 +101,23 @@ Design choices:
 
 ## Web app (simplest)
 
-**https://fpo-onion-advisor.vercel.app**: enter your onion situation (stored stock and target price, or crop in the field and its transplant date) and your mandis or location. The app fetches **today's Agmarknet mandi prices** and the **5-day Open-Meteo forecast**, and the AI (Gemini) answers **HOLD / SELL / FARM ALERT** with a short Hindi message and the reasoning in English. Nothing is stored and nothing is sent to anyone. No Google Sheet and no WhatsApp are needed.
+**https://fpo-onion-advisor.vercel.app**: a phone-friendly page for farmers. Nothing is stored and nothing is sent to anyone; no Google Sheet and no WhatsApp are needed.
+
+**What the farmer enters**
+
+1. **Place**: state, district, mandal/taluka and village. The PIN code is optional: typing it fills district and mandal automatically (India Post directory). The **Use my phone location** button is optional too; if the phone refuses or GPS is off, the page says why and the farmer types the village instead.
+2. **Onions**: *in storage* (quantity in tonnes or quintals, where it is kept: chawl / house / heap / cold storage, harvest season, months already stored, condition, expected price), *crop in the field* (transplanting date) or *only prices*.
+
+**What comes back**
+
+- **Advice** from the AI (Gemini): SELL / SELL PART / HOLD (or crop care, or market news), the best mandi, how much to sell, how long to keep the rest and at what price, and a storage tip. A **Listen** button reads it aloud.
+- **Nearby mandis**, nearest first, with distance, taluka/district, a map/route link, the latest **modal price per quintal and per tonne**, the date of that price (today / yesterday / N days ago), the low–high range and the 7-day change. Prices come from Agmarknet: today's list plus the last 7 days (variety-wise dataset), so mandis that report every few days still show up. Near a state border, mandis of the neighbouring states are added. Agmarknet has no street addresses; the map link searches the mandi by name and district.
+- **Storage planner**: safe storage months for that season and storage type (e.g. rabi in a chawl ≈ 6 months, kharif ≈ 1 month), months left, loss per month (more in hot/humid weather and for sprouting/rotting stock), and for waiting 1–3 months the onion left and the price needed to break even. These are rule-of-thumb numbers, labelled approximate (`server/storage.js`).
+- **Weather** for the next 5 days (Open-Meteo).
+
+**Language**: the page and the advice follow the state: Andhra Pradesh and Telangana → Telugu, Maharashtra → Marathi, Karnataka → Kannada, Gujarat → Gujarati, Tamil Nadu → Tamil, West Bengal → Bengali, Hindi-speaking states → Hindi. English and Hindi are one tap away in the header. For Punjabi, Odia, Malayalam and Assamese the screen is in English but the AI writes the advice in the state language. Screen texts are in `public/i18n.js`.
+
+If the AI is unavailable (quota) or its answer contradicts the data (e.g. HOLD when the storage time is over), simple rules give the advice instead, in the same language, with a note.
 
 It needs only two keys, set in Vercel → project → Settings → Environment Variables (then redeploy):
 
@@ -109,9 +127,7 @@ It needs only two keys, set in Vercel → project → Settings → Environment V
 | `DATAGOV_API_KEY` | data.gov.in → sign in → *My Account* → API key (free) |
 | `APP_PASSWORD` (optional) | any password. The page then asks for it, so strangers can't use up your free AI quota. |
 
-Check the setup at `/api/health`. Defaults for state, mandis and location come from the settings (`STATE`, `MANDIS`, `LAT`, `LON` can be set the same way). Prices and weather are cached for 10 minutes.
-
-Agmarknet's daily file fills in during the day (often around 10:30 IST). If your mandis haven't reported yet, the app uses all mandis in the state; early in the morning there may be no prices at all.
+Check the setup at `/api/health`. Places and mandi locations come from Open-Meteo geocoding and the India Post PIN directory (free, no keys). Today's prices are cached for 10 minutes, older days for 3 hours. Agmarknet's daily list fills in during the day (often after 10:30 IST), so early in the morning the newest prices are usually yesterday's.
 
 The WhatsApp features below are optional and stay switched off until you set them up.
 

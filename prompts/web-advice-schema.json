@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "action": { "type": "string", "enum": ["SELL", "SELL_PART", "HOLD", "PROTECT_CROP", "INFO"] },
+    "headline": { "type": "string" },
+    "advice": { "type": "string" },
+    "best_mandi": { "type": "string" },
+    "sell_qty_tonnes": { "type": "number" },
+    "hold_until_months": { "type": "number" },
+    "target_price_rs_qtl": { "type": "number" },
+    "storage_tip": { "type": "string" },
+    "reasoning_en": { "type": "string" }
+  },
+  "required": ["action", "headline", "advice", "best_mandi", "sell_qty_tonnes", "hold_until_months", "target_price_rs_qtl", "storage_tip", "reasoning_en"],
+  "additionalProperties": false
+}

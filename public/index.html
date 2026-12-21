@@ -1,221 +1,522 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Onion Advisor · प्याज़ सलाह</title>
+<meta name="theme-color" content="#1f6f3f">
+<title>Kisan Saathi – Onion</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧅</text></svg>">
 <style>
-  :root { --ink:#1f2a1f; --muted:#5d6b5d; --line:#dfe6da; --bg:#f6f8f3; --card:#fff; --green:#2f6b2f; --amber:#a15c00; --red:#b3261e; --blue:#1f5fa8; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif; color:var(--ink); background:var(--bg); }
-  header { background:var(--green); color:#fff; padding:1.1rem 1rem; }
-  header h1 { margin:0; font-size:1.35rem; }
-  header p { margin:.2rem 0 0; opacity:.9; font-size:.95rem; }
-  main { max-width:56rem; margin:0 auto; padding:1rem; display:grid; gap:1rem; }
+  :root { --green:#1f6f3f; --green2:#e8f4ec; --ink:#1d2421; --muted:#5d6863; --line:#d9e2dc; --bg:#f5f7f4; --red:#b3261e; --amber:#a15c00; --blue:#1d5fa8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari","Noto Sans Telugu",sans-serif; color:var(--ink); background:var(--bg); font-size:17px; line-height:1.45; }
+  header { background:var(--green); color:#fff; padding:.8rem 1rem; box-shadow:0 2px 6px #0002; }
+  .bar { max-width:760px; margin:0 auto; display:flex; gap:.6rem; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:1.25rem; }
+  header p { margin:.1rem 0 0; font-size:.85rem; opacity:.9; }
+  .langs { display:flex; gap:.3rem; flex-wrap:wrap; }
+  .langs button { background:#fff2; color:#fff; border:1px solid #fff6; border-radius:999px; padding:.3rem .75rem; font-size:.95rem; cursor:pointer; }
+  .langs button.on { background:#fff; color:var(--green); font-weight:700; }
+  main { max-width:760px; margin:0 auto; padding:1rem .8rem 3rem; }
   main > * { min-width:0; }
-  td.nw { white-space:nowrap; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem 1.1rem; }
-  h2 { font-size:1.05rem; margin:0 0 .75rem; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:.75rem 1rem; }
-  label { display:block; font-size:.9rem; color:var(--muted); }
-  label span.hi { font-size:.85rem; }
-  input, select { width:100%; margin-top:.25rem; padding:.55rem .6rem; border:1px solid #c9d3c4; border-radius:8px; font:inherit; background:#fff; }
-  .seg { display:flex; flex-wrap:wrap; gap:.5rem; }
-  .seg label { flex:1 1 10rem; border:1px solid #c9d3c4; border-radius:10px; padding:.6rem .75rem; cursor:pointer; color:var(--ink); background:#fff; }
-  .seg input { width:auto; margin:0 .4rem 0 0; }
-  .seg label:has(input:checked) { border-color:var(--green); box-shadow:0 0 0 2px #2f6b2f33; }
-  .row { display:flex; gap:.6rem; align-items:end; flex-wrap:wrap; }
-  button { font:inherit; border:0; border-radius:10px; padding:.75rem 1.2rem; cursor:pointer; }
-  .primary { background:var(--green); color:#fff; font-weight:600; width:100%; font-size:1.05rem; }
-  .primary:disabled { opacity:.6; cursor:wait; }
-  .ghost { background:#eef3ea; color:var(--ink); padding:.55rem .8rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:1rem; margin:0 0 1rem; box-shadow:0 1px 2px #0000000d; }
+  .card h2 { margin:0 0 .8rem; font-size:1.15rem; display:flex; align-items:center; gap:.45rem; }
+  .num { background:var(--green); color:#fff; width:1.6rem; height:1.6rem; border-radius:50%; display:inline-grid; place-items:center; font-size:.95rem; flex:none; }
+  label { display:block; font-weight:600; margin:.7rem 0 .25rem; }
+  label small, .hint { font-weight:400; color:var(--muted); font-size:.85rem; }
+  input, select { width:100%; font-size:1.05rem; padding:.7rem .75rem; border:1.5px solid #b9c6be; border-radius:10px; background:#fff; color:var(--ink); }
+  input:focus, select:focus { outline:3px solid #1f6f3f40; border-color:var(--green); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; }
+  .row > * { min-width:0; }
+  @media (max-width:520px) { .row { grid-template-columns:1fr; } }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.5rem; }
+  .tiles.big { grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); }
+  .tile { position:relative; }
+  .tile input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
+  .tile > span { display:flex; gap:.5rem; align-items:center; border:2px solid var(--line); border-radius:12px; padding:.7rem .75rem; background:#fff; min-height:3.3rem; font-weight:500; }
+  .tile > span > b { font-size:1.5rem; line-height:1; }
+  .tile input:checked + span { border-color:var(--green); background:var(--green2); font-weight:700; box-shadow:inset 0 0 0 1px var(--green); }
+  .tile input:focus-visible + span { outline:3px solid #1f6f3f60; }
+  .qty { display:grid; grid-template-columns:1fr auto; gap:.5rem; }
+  .seg { display:flex; border:1.5px solid #b9c6be; border-radius:10px; overflow:hidden; }
+  .seg label { margin:0; position:relative; }
+  .seg input { position:absolute; opacity:0; inset:0; }
+  .seg span { display:block; padding:.7rem .8rem; font-weight:600; cursor:pointer; }
+  .seg input:checked + span { background:var(--green); color:#fff; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:.4rem; border:0; border-radius:12px; padding:.85rem 1.1rem; font-size:1.05rem; font-weight:700; cursor:pointer; text-decoration:none; }
+  .btn.main { background:var(--green); color:#fff; width:100%; font-size:1.2rem; padding:1rem; }
+  .btn.main:disabled { opacity:.6; }
+  .btn.soft { background:var(--green2); color:var(--green); border:1.5px solid #b7d7c3; }
+  .btn.small { padding:.45rem .8rem; font-size:.95rem; border-radius:9px; }
+  .gps { margin-top:.6rem; width:100%; }
+  .msg { margin:.5rem 0 0; padding:.55rem .7rem; border-radius:9px; font-size:.95rem; }
+  .msg.ok { background:var(--green2); color:var(--green); }
+  .msg.bad { background:#fdecea; color:var(--red); }
+  .msg.info { background:#eef4fb; color:var(--blue); }
   .hidden { display:none !important; }
-  .badge { display:inline-block; padding:.3rem .8rem; border-radius:999px; font-weight:700; color:#fff; letter-spacing:.02em; }
-  .HOLD { background:var(--blue); } .SELL { background:var(--green); } .FARM_ALERT { background:var(--amber); }
-  .msg { white-space:pre-wrap; font-size:1.08rem; background:#f3f7ef; border-radius:10px; padding:.85rem 1rem; margin:.75rem 0; }
-  .muted { color:var(--muted); font-size:.92rem; }
-  .err { color:var(--red); }
-  table { width:100%; border-collapse:collapse; font-size:.93rem; }
-  th, td { text-align:left; padding:.45rem .5rem; border-bottom:1px solid var(--line); }
-  th { color:var(--muted); font-weight:600; }
-  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
-  .best td { font-weight:700; }
-  .best td .muted { font-weight:400; }
-  td .muted { font-size:.8rem; }
-  .scroll { overflow-x:auto; }
-  ul.notes { margin:.5rem 0 0; padding-left:1.2rem; }
-  footer { text-align:center; color:var(--muted); font-size:.85rem; padding:1rem; }
+  .loading { text-align:center; padding:1.5rem 1rem; }
+  .spinner { width:42px; height:42px; border:5px solid var(--green2); border-top-color:var(--green); border-radius:50%; margin:0 auto .8rem; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  /* results */
+  .advice { border-width:2px; }
+  .advice.SELL { border-color:#c0392b; } .advice.SELL_PART { border-color:#d68910; } .advice.HOLD { border-color:#1f6f3f; } .advice.PROTECT_CROP { border-color:#1d5fa8; } .advice.INFO { border-color:#5d6863; }
+  .badge { display:inline-block; padding:.25rem .7rem; border-radius:999px; font-weight:700; font-size:.95rem; color:#fff; }
+  .badge.SELL { background:#c0392b; } .badge.SELL_PART { background:#d68910; } .badge.HOLD { background:#1f6f3f; } .badge.PROTECT_CROP { background:#1d5fa8; } .badge.INFO { background:#5d6863; }
+  .headline { font-size:1.3rem; font-weight:800; margin:.55rem 0; }
+  .steps { margin:.3rem 0; padding-left:0; list-style:none; }
+  .steps li { margin:.4rem 0; padding:.55rem .7rem; background:var(--bg); border-radius:9px; }
+  .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.5rem; margin:.7rem 0; }
+  .fact { background:var(--green2); border-radius:10px; padding:.55rem .7rem; }
+  .fact small { display:block; color:var(--muted); font-size:.82rem; }
+  .fact b { font-size:1.08rem; }
+  .tipbox { background:#fff8e6; border-left:4px solid #e0a100; padding:.6rem .75rem; border-radius:8px; margin-top:.6rem; }
+  .meta { color:var(--muted); font-size:.82rem; margin-top:.6rem; }
+  .mandi { border:1px solid var(--line); border-radius:12px; padding:.75rem; margin:.55rem 0; position:relative; }
+  .mandi.best { border:2px solid var(--green); background:#f7fbf8; }
+  .mandi .top { display:flex; justify-content:space-between; gap:.6rem; align-items:flex-start; }
+  .mandi .name { font-weight:800; font-size:1.07rem; overflow-wrap:anywhere; }
+  .mandi .where { color:var(--muted); font-size:.9rem; overflow-wrap:anywhere; }
+  .price { text-align:right; white-space:nowrap; }
+  .price b { font-size:1.35rem; display:block; }
+  .price small { color:var(--muted); font-size:.82rem; }
+  .chips { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.45rem; align-items:center; }
+  .chip { font-size:.82rem; padding:.15rem .55rem; border-radius:999px; background:#eef1ef; color:var(--muted); }
+  .chip.fresh { background:var(--green2); color:var(--green); font-weight:700; }
+  .chip.old { background:#fdf2e3; color:var(--amber); }
+  .chip.up { color:var(--green); font-weight:700; } .chip.down { color:var(--red); font-weight:700; }
+  .star { background:var(--green); color:#fff; font-size:.8rem; font-weight:700; padding:.1rem .5rem; border-radius:999px; }
+  .mapbtn { margin-left:auto; }
+  .avg { display:flex; align-items:flex-end; gap:3px; height:54px; margin:.4rem 0 .2rem; }
+  .avg div { flex:1; background:#b7d7c3; border-radius:3px 3px 0 0; min-height:4px; }
+  .avg div:last-child { background:var(--green); }
+  .status { padding:.6rem .8rem; border-radius:10px; font-weight:700; margin-bottom:.7rem; }
+  .status.SELL_NOW { background:#fdecea; color:var(--red); } .status.SELL_SOON { background:#fdf2e3; color:var(--amber); } .status.OK { background:var(--green2); color:var(--green); }
+  .meter { height:14px; background:#e6ebe8; border-radius:999px; overflow:hidden; margin:.3rem 0 .8rem; }
+  .meter div { height:100%; background:linear-gradient(90deg,#3aa564,#e0a100 75%,#c0392b); }
+  table { width:100%; border-collapse:collapse; font-size:.97rem; }
+  th, td { padding:.45rem .4rem; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--muted); font-weight:600; font-size:.85rem; }
+  .wx { display:grid; grid-template-columns:repeat(5,1fr); gap:.35rem; text-align:center; }
+  .wx div { background:var(--bg); border-radius:10px; padding:.5rem .2rem; font-size:.85rem; min-width:0; }
+  .wx b { display:block; font-size:1.5rem; }
+  .wx .d { font-weight:700; overflow-wrap:anywhere; }
+  footer { text-align:center; color:var(--muted); font-size:.82rem; padding:0 1rem 2rem; max-width:760px; margin:0 auto; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Onion Advisor · प्याज़ सलाह</h1>
-  <p>Live mandi prices + weather forecast → AI advice: hold, sell, or protect the crop.</p>
+  <div class="bar">
+    <div><h1>🧅 <span data-t="app_title">Kisan Saathi – Onion</span></h1><p data-t="tagline"></p></div>
+    <div class="langs" id="langs" aria-label="Language"></div>
+  </div>
 </header>
+
 <main>
-  <form id="f" class="card" autocomplete="on">
-    <h2>Your onions · आपकी प्याज़</h2>
-    <div class="seg" role="radiogroup">
-      <label><input type="radio" name="crop_status" value="STORED" checked> Stored onions <span class="hi">· भंडार में</span></label>
-      <label><input type="radio" name="crop_status" value="IN_FIELD"> Crop in field <span class="hi">· खेत में फसल</span></label>
-      <label><input type="radio" name="crop_status" value="NONE"> No onion now <span class="hi">· अभी नहीं</span></label>
-    </div>
+  <form id="form" autocomplete="on" novalidate>
+    <section class="card">
+      <h2><span class="num">1</span><span data-t="step_place"></span></h2>
+      <label for="state" data-t="state"></label>
+      <select id="state" name="state" required><option value="" data-t="choose_state"></option></select>
 
-    <div class="grid" style="margin-top:1rem">
-      <label data-for="STORED">Stored quantity (tonnes) <span class="hi">· मात्रा</span><input name="stored_qty_tonnes" type="number" min="0" step="0.1" placeholder="8"></label>
-      <label data-for="STORED">Stored since <span class="hi">· कब से</span><input name="storage_start_date" type="date"></label>
-      <label data-for="STORED">Target price ₹/quintal <span class="hi">· लक्ष्य भाव</span><input name="target_sell_price_rs_qtl" type="number" min="0" step="10" placeholder="2600"></label>
-      <label data-for="STORED">Lowest acceptable ₹/quintal<input name="min_acceptable_price_rs_qtl" type="number" min="0" step="10" placeholder="2000"></label>
-      <label data-for="IN_FIELD">Transplant date <span class="hi">· रोपाई</span><input name="transplant_date" type="date"></label>
-      <label data-for="IN_FIELD">Nursery sowing date<input name="nursery_sowing_date" type="date"></label>
-      <label data-for="IN_FIELD">Variety <span class="hi">· किस्म</span><input name="variety" placeholder="Bhima Shakti"></label>
-      <label data-for="IN_FIELD">Irrigation<select name="irrigation_type"><option value="">-</option><option>drip</option><option>sprinkler</option><option>flood</option></select></label>
-      <label>Your name (optional) <span class="hi">· नाम</span><input name="name" placeholder="रमेश"></label>
-    </div>
+      <label for="pin"><span data-t="pin"></span> <small>(<span data-t="optional"></span>)</small></label>
+      <input id="pin" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="postal-code">
+      <div class="hint" data-t="pin_hint"></div>
 
-    <h2 style="margin-top:1.2rem">Market and location · मंडी और स्थान</h2>
-    <div class="grid">
-      <label>State<input name="state" placeholder="Maharashtra"></label>
-      <label>Mandis (comma-separated)<input name="mandis" placeholder="Lasalgaon, Pimpalgaon"></label>
-      <label>Latitude<input name="lat" type="number" step="0.0001" placeholder="20.0059"></label>
-      <label>Longitude<input name="lon" type="number" step="0.0001" placeholder="74.124"></label>
-    </div>
-    <div class="row" style="margin-top:.6rem">
-      <button type="button" class="ghost" id="geo">📍 Use my location</button>
-      <span class="muted" id="geoMsg"></span>
-    </div>
+      <div class="row">
+        <div><label for="district" data-t="district"></label><input id="district" name="district" autocomplete="address-level2"></div>
+        <div><label for="mandal" data-t="mandal"></label><input id="mandal" name="mandal"></div>
+      </div>
+      <label for="village"><span data-t="village"></span></label>
+      <input id="village" name="village" list="villages">
+      <datalist id="villages"></datalist>
 
-    <label id="pwWrap" class="hidden" style="margin-top:1rem">App password<input name="password" type="password" autocomplete="current-password"></label>
+      <button type="button" class="btn soft gps" id="gps">📍 <span data-t="use_location"></span></button>
+      <div id="placeMsg" class="msg hidden" role="status"></div>
+    </section>
 
-    <button class="primary" id="go" style="margin-top:1.2rem">Get advice · सलाह लें</button>
-    <p class="muted" id="status" style="margin:.6rem 0 0"></p>
+    <section class="card">
+      <h2><span class="num">2</span><span data-t="step_onions"></span></h2>
+      <div class="tiles big">
+        <label class="tile"><input type="radio" name="crop_status" value="STORED" checked><span><b>🏚️</b><span data-t="st_stored"></span></span></label>
+        <label class="tile"><input type="radio" name="crop_status" value="IN_FIELD"><span><b>🌱</b><span data-t="st_field"></span></span></label>
+        <label class="tile"><input type="radio" name="crop_status" value="NONE"><span><b>📊</b><span data-t="st_none"></span></span></label>
+      </div>
+
+      <div id="storedBox">
+        <label for="qty" data-t="qty"></label>
+        <div class="qty">
+          <input id="qty" name="qty" type="number" inputmode="decimal" min="0" step="0.1">
+          <div class="seg">
+            <label><input type="radio" name="qty_unit" value="tonne" checked><span data-t="tonne"></span></label>
+            <label><input type="radio" name="qty_unit" value="quintal"><span data-t="quintal"></span></label>
+          </div>
+        </div>
+        <div class="hint">1 tonne = 10 quintal</div>
+
+        <label data-t="storage_type"></label>
+        <div class="tiles">
+          <label class="tile"><input type="radio" name="storage_type" value="CHAWL" checked><span><b>🏚️</b><span data-t="t_CHAWL"></span></span></label>
+          <label class="tile"><input type="radio" name="storage_type" value="HOUSE"><span><b>🏠</b><span data-t="t_HOUSE"></span></span></label>
+          <label class="tile"><input type="radio" name="storage_type" value="HEAP"><span><b>⛰️</b><span data-t="t_HEAP"></span></span></label>
+          <label class="tile"><input type="radio" name="storage_type" value="COLD"><span><b>❄️</b><span data-t="t_COLD"></span></span></label>
+        </div>
+
+        <label data-t="season"></label>
+        <div class="tiles big">
+          <label class="tile"><input type="radio" name="season" value="RABI" checked><span><b>☀️</b><span data-t="s_RABI"></span></span></label>
+          <label class="tile"><input type="radio" name="season" value="LATE_KHARIF"><span><b>🌤️</b><span data-t="s_LATE_KHARIF"></span></span></label>
+          <label class="tile"><input type="radio" name="season" value="KHARIF"><span><b>🌧️</b><span data-t="s_KHARIF"></span></span></label>
+        </div>
+
+        <label for="months_stored" data-t="months_stored"></label>
+        <select id="months_stored" name="months_stored"></select>
+
+        <label data-t="condition"></label>
+        <div class="tiles">
+          <label class="tile"><input type="radio" name="condition" value="GOOD" checked><span><b>✅</b><span data-t="c_GOOD"></span></span></label>
+          <label class="tile"><input type="radio" name="condition" value="SPROUTING"><span><b>🌱</b><span data-t="c_SPROUTING"></span></span></label>
+          <label class="tile"><input type="radio" name="condition" value="ROTTING"><span><b>⚠️</b><span data-t="c_ROTTING"></span></span></label>
+        </div>
+
+        <label for="expect_price"><span data-t="expect"></span> <small>(<span data-t="optional"></span>)</small></label>
+        <input id="expect_price" name="expect_price" type="number" inputmode="numeric" min="0" step="50" placeholder="2500">
+      </div>
+
+      <div id="fieldBox" class="hidden">
+        <div class="row">
+          <div><label for="transplant_date" data-t="transplant"></label><input id="transplant_date" name="transplant_date" type="date"></div>
+          <div><label for="land_acres"><span data-t="acres"></span> <small>(<span data-t="optional"></span>)</small></label><input id="land_acres" name="land_acres" type="number" inputmode="decimal" min="0" step="0.5"></div>
+        </div>
+      </div>
+
+      <label for="name"><span data-t="your_name"></span> <small>(<span data-t="optional"></span>)</small></label>
+      <input id="name" name="name" autocomplete="given-name">
+      <div id="pwWrap" class="hidden"><label for="password" data-t="password"></label><input id="password" name="password" type="password" autocomplete="current-password"></div>
+    </section>
+
+    <div id="formMsg" class="msg bad hidden" role="alert"></div>
+    <button class="btn main" id="go" type="submit">🔍 <span data-t="submit"></span></button>
   </form>
 
-  <section id="out" class="hidden" aria-live="polite">
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <span id="action" class="badge"></span>
-        <span class="muted" id="meta"></span>
-      </div>
-      <div class="msg" id="hi"></div>
-      <p id="en" style="margin:.25rem 0"></p>
-      <p id="qty" class="muted" style="margin:.25rem 0"></p>
-      <ul class="notes muted" id="notes"></ul>
-    </div>
-    <div class="card">
-      <h2>Mandi prices today · आज के भाव <span class="muted" id="unit">(₹ per quintal)</span></h2>
-      <div class="scroll"><table id="mandis"></table></div>
-    </div>
-    <div class="card">
-      <h2>Weather, next 5 days · मौसम</h2>
-      <div class="scroll"><table id="wx"></table></div>
-    </div>
-  </section>
+  <section id="loading" class="card loading hidden" aria-live="polite"><div class="spinner"></div><div data-t="loading"></div></section>
+  <div id="results" class="hidden" aria-live="polite"></div>
 </main>
-<footer>Prices: Agmarknet (data.gov.in) · Weather: Open-Meteo · Advice by AI: check with your agronomist before spraying or big sales.</footer>
+<footer data-t="footer"></footer>
 
+<script src="/i18n.js"></script>
 <script>
-const $ = (s) => document.querySelector(s);
-const form = $('#f');
-const KEY = 'onion-advisor-form';
-const fields = () => Object.fromEntries(new FormData(form).entries());
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const day = (d) => { const t = new Date(d + 'T00:00:00'); return isNaN(t) ? (d || '-') : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); };
-const rs = (n) => (n || n === 0 ? '₹' + Number(n).toLocaleString('en-IN') : '-');
+'use strict';
+const { t: tr, T } = window.I18N;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const form = $('#form');
+const STORE = 'kisan-saathi-v2';
+const NATIVE_STATE = { 'Andhra Pradesh': 'ఆంధ్రప్రదేశ్', Telangana: 'తెలంగాణ', Maharashtra: 'महाराष्ट्र', Karnataka: 'ಕರ್ನಾಟಕ', Gujarat: 'ગુજરાત', 'Tamil Nadu': 'தமிழ்நாடு', 'West Bengal': 'পশ্চিমবঙ্গ', 'Madhya Pradesh': 'मध्य प्रदेश', Rajasthan: 'राजस्थान', 'Uttar Pradesh': 'उत्तर प्रदेश', Bihar: 'बिहार', Haryana: 'हरियाणा', Punjab: 'ਪੰਜਾਬ', Odisha: 'ଓଡ଼ିଶା', Kerala: 'കേരളം', Chhattisgarh: 'छत्तीसगढ़', Jharkhand: 'झारखंड', Uttarakhand: 'उत्तराखंड', 'Himachal Pradesh': 'हिमाचल प्रदेश', Delhi: 'दिल्ली', Assam: 'অসম', Goa: 'गोंय', Tripura: 'ত্রিপুরা' };
+let META = { states: [], languages: { en: { native: 'English' }, hi: { native: 'हिन्दी' } } };
+let lang = 'en';
+let gps = null; // {lat, lon} from the phone
+let lastResult = null;
 
-function showFor() {
-  const v = form.crop_status.value;
-  document.querySelectorAll('[data-for]').forEach((el) => el.classList.toggle('hidden', el.dataset.for !== v));
+const tt = (k, v) => tr(lang, k, v);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rs = (n) => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
+const stateLang = () => { const s = META.states.find((x) => x.name === form.state.value); return s ? s.lang : null; };
+
+// ---------- language ----------
+function applyLang() {
+  document.documentElement.lang = lang;
+  $$('[data-t]').forEach((el) => { el.textContent = tt(el.dataset.t); });
+  document.title = tt('app_title');
+  // months select
+  const ms = form.months_stored;
+  const keep = ms.value || '0.5';
+  ms.innerHTML = [['0.5', tt('less_1_month')], ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => [String(n), tt('n_months', { n })])].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+  ms.value = keep;
+  renderLangButtons();
+  if (lastResult) render(lastResult);
 }
-form.addEventListener('change', showFor);
-
-async function init() {
-  const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
-  try {
-    const d = await (await fetch('/api/advice')).json();
-    for (const [k, v] of Object.entries({ state: d.state, mandis: (d.mandis || []).join(', '), lat: d.lat, lon: d.lon })) {
-      if (form[k] && !saved[k]) form[k].value = v ?? '';
-    }
-    $('#pwWrap').classList.toggle('hidden', !d.password_required);
-  } catch (e) { /* offline: keep placeholders */ }
-  for (const [k, v] of Object.entries(saved)) {
-    if (k === 'password' || !form[k]) continue;
-    if (k === 'crop_status') form.querySelectorAll('[name=crop_status]').forEach((r) => { r.checked = r.value === v; });
-    else form[k].value = v;
-  }
-  showFor();
+function renderLangButtons() {
+  const native = stateLang();
+  const list = [...new Set([native, 'en', 'hi'].filter(Boolean))];
+  if (!list.includes(lang)) list.unshift(lang);
+  $('#langs').innerHTML = list.map((l) => `<button type="button" data-l="${l}" class="${l === lang ? 'on' : ''}">${esc((META.languages[l] || {}).native || l)}</button>`).join('');
 }
-
-$('#geo').addEventListener('click', () => {
-  if (!navigator.geolocation) { $('#geoMsg').textContent = 'Location not available in this browser.'; return; }
-  $('#geoMsg').textContent = 'Finding you…';
-  navigator.geolocation.getCurrentPosition(
-    (p) => { form.lat.value = p.coords.latitude.toFixed(4); form.lon.value = p.coords.longitude.toFixed(4); $('#geoMsg').textContent = 'Location set.'; },
-    () => { $('#geoMsg').textContent = 'Could not get your location.'; },
-    { timeout: 10000 },
-  );
+$('#langs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-l]');
+  if (!b) return;
+  lang = b.dataset.l;
+  save();
+  applyLang();
 });
 
+// ---------- form state ----------
+function fillStates() {
+  const sel = form.state;
+  sel.innerHTML = `<option value="">${esc(tt('choose_state'))}</option>` + META.states.map((s) => `<option value="${esc(s.name)}">${esc(NATIVE_STATE[s.name] ? `${NATIVE_STATE[s.name]} – ${s.name}` : s.name)}</option>`).join('');
+}
+form.state.addEventListener('change', () => {
+  const l = stateLang();
+  if (l) lang = l; // the state's language first; English/Hindi stay one tap away
+  save();
+  applyLang();
+});
+function showStatusBoxes() {
+  const st = form.crop_status.value;
+  $('#storedBox').classList.toggle('hidden', st !== 'STORED');
+  $('#fieldBox').classList.toggle('hidden', st !== 'IN_FIELD');
+}
+form.addEventListener('change', (e) => { if (e.target.name === 'crop_status') showStatusBoxes(); save(); });
+
+function formData() {
+  const d = Object.fromEntries(new FormData(form).entries());
+  if (gps) { d.lat = gps.lat; d.lon = gps.lon; }
+  d.lang = lang;
+  return d;
+}
+function save() {
+  try {
+    const { password, ...d } = formData();
+    localStorage.setItem(STORE, JSON.stringify({ ...d, gps }));
+  } catch (e) { /* private mode */ }
+}
+function restore() {
+  let d;
+  try { d = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { d = null; }
+  if (!d) return;
+  for (const [k, v] of Object.entries(d)) {
+    const el = form.elements[k];
+    if (!el || k === 'password') continue;
+    if (el instanceof RadioNodeList) { for (const r of el) r.checked = r.value === v; } else el.value = v;
+  }
+  if (d.gps && Number.isFinite(d.gps.lat)) gps = d.gps;
+  if (d.lang && (META.languages[d.lang])) lang = d.lang;
+}
+form.addEventListener('input', () => save());
+['district', 'mandal', 'village'].forEach((n) => form[n].addEventListener('input', () => { gps = null; }));
+
+function msg(el, kind, text) {
+  el.className = `msg ${kind}`;
+  el.textContent = text;
+  el.classList.toggle('hidden', !text);
+}
+
+// ---------- PIN ----------
+let pinTimer;
+form.pin.addEventListener('input', () => {
+  form.pin.value = form.pin.value.replace(/\D/g, '').slice(0, 6);
+  clearTimeout(pinTimer);
+  if (form.pin.value.length === 6) pinTimer = setTimeout(lookupPin, 250);
+});
+async function lookupPin() {
+  try {
+    const r = await fetch(`/api/place?pin=${form.pin.value}`);
+    const d = await r.json();
+    if (!d.found) { msg($('#placeMsg'), 'bad', tt('pin_not_found')); return; }
+    if (d.state && META.states.some((s) => s.name === d.state) && form.state.value !== d.state) { form.state.value = d.state; form.state.dispatchEvent(new Event('change')); }
+    form.district.value = d.district || form.district.value;
+    form.mandal.value = d.mandal || form.mandal.value;
+    $('#villages').innerHTML = (d.villages || []).map((v) => `<option value="${esc(v)}">`).join('');
+    gps = null;
+    msg($('#placeMsg'), 'ok', `✓ ${[d.mandal, d.district, d.state].filter(Boolean).join(', ')}`);
+    save();
+  } catch (e) { /* PIN is optional */ }
+}
+
+// ---------- GPS ----------
+$('#gps').addEventListener('click', () => {
+  const m = $('#placeMsg');
+  if (!('geolocation' in navigator) || !window.isSecureContext) { msg(m, 'bad', tt('loc_unsupported')); return; }
+  msg(m, 'info', tt('locating'));
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    gps = { lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5) };
+    let label = '';
+    try {
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${gps.lat}&longitude=${gps.lon}&localityLanguage=en`);
+      const d = await r.json();
+      const admin = ((d.localityInfo && d.localityInfo.administrative) || []);
+      const dist = admin.find((a) => / district$/i.test(a.name || '')) || admin.find((a) => a.adminLevel === 5);
+      const st = META.states.find((s) => s.name.toLowerCase() === String(d.principalSubdivision || '').toLowerCase() || (s.name === 'Odisha' && /orissa/i.test(d.principalSubdivision || '')));
+      if (st && form.state.value !== st.name) { form.state.value = st.name; form.state.dispatchEvent(new Event('change')); }
+      if (dist) form.district.value = dist.name.replace(/ district$/i, '');
+      if (d.locality || d.city) form.village.value = d.locality || d.city;
+      if (d.postcode && /^\d{6}$/.test(d.postcode)) form.pin.value = d.postcode;
+      label = [form.village.value, form.district.value, form.state.value].filter(Boolean).join(', ');
+    } catch (e) { /* the coordinates are enough for distances */ }
+    msg($('#placeMsg'), 'ok', `✓ ${tt('loc_found')}${label ? `: ${label}` : ''}`);
+    if (!form.state.value) msg($('#formMsg'), 'bad', tt('need_place'));
+    save();
+  }, (err) => {
+    gps = null;
+    msg(m, 'bad', tt(err.code === 1 ? 'loc_denied' : 'loc_unavailable'));
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10 * 60 * 1000 });
+});
+
+// ---------- submit ----------
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const data = fields();
-  const { password, ...keep } = data;
-  localStorage.setItem(KEY, JSON.stringify(keep));
-  const body = { ...keep };
-  for (const k of Object.keys(body)) if (body[k] === '') delete body[k];
+  const fm = $('#formMsg');
+  msg(fm, 'bad', '');
+  if (!form.state.value || (!form.district.value.trim() && !gps && form.pin.value.length !== 6)) { msg(fm, 'bad', tt('need_place')); (form.state.value ? form.district : form.state).focus(); return; }
+  if (form.crop_status.value === 'STORED' && !(Number(form.qty.value) > 0)) { msg(fm, 'bad', tt('need_qty')); form.qty.focus(); return; }
+  const { password, ...body } = formData();
   $('#go').disabled = true;
-  $('#status').className = 'muted';
-  $('#status').textContent = 'Fetching prices and weather, asking the AI… (10–30 seconds)';
+  $('#loading').classList.remove('hidden');
+  $('#results').classList.add('hidden');
+  $('#loading').scrollIntoView({ behavior: 'smooth', block: 'center' });
   try {
-    const res = await fetch('/api/advice', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-password': password || '' }, body: JSON.stringify(body) });
-    const r = await res.json();
-    if (!res.ok) throw new Error(r.error || ('HTTP ' + res.status));
-    render(r);
-    $('#status').textContent = '';
-    $('#out').scrollIntoView({ behavior: 'smooth' });
+    const r = await fetch('/api/advice', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-password': password || '' }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    lastResult = d;
+    render(d);
+    $('#results').classList.remove('hidden');
+    $('#results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
-    $('#status').className = 'err';
-    $('#status').textContent = 'Error: ' + err.message;
+    msg(fm, 'bad', `${tt('error')} (${err.message})`);
   } finally {
     $('#go').disabled = false;
+    $('#loading').classList.add('hidden');
   }
 });
 
-const ACTION = { HOLD: 'HOLD · रोकें', SELL: 'SELL · बेचें', FARM_ALERT: 'FARM ALERT · खेत पर ध्यान' };
-function render(r) {
-  const a = r.advice;
-  $('#out').classList.remove('hidden');
-  $('#action').className = 'badge ' + a.action;
-  $('#action').textContent = ACTION[a.action] || a.action;
-  $('#meta').textContent = `${r.date} · priority ${a.priority}${a.model ? ' · ' + a.model : ''}`;
-  $('#hi').textContent = a.message_hi;
-  $('#en').textContent = a.reasoning_en;
-  $('#qty').textContent = [
-    a.suggested_sell_qty_tonnes > 0 ? `Suggested to sell now: ${a.suggested_sell_qty_tonnes} t` : '',
-    a.bulk_sale_possible ? 'Price is at your target and the quantity is enough for a bulk sale to a buyer.' : '',
-    r.crop.months_in_storage ? `In storage for ${r.crop.months_in_storage} months.` : '',
-    r.crop.status === 'IN_FIELD' && r.crop.stage ? `Crop stage: ${r.crop.stage}${r.crop.days_after_transplant != null ? ` (${r.crop.days_after_transplant} days after transplant)` : ''}.` : '',
-  ].filter(Boolean).join(' ');
-  const notes = [...(r.notes || [])];
-  if (a.error) notes.push('The AI could not answer properly (' + a.error + '); a basic message is shown.');
-  for (const g of r.data_gaps || []) notes.push('Missing data: ' + g.replace(/_/g, ' '));
-  $('#notes').innerHTML = notes.map((n) => `<li>${esc(n)}</li>`).join('');
-
-  const m = r.market || {};
-  const best = m.best_mandi && m.best_mandi.market;
-  const rows = (m.all_mandis || []).map((x) => `<tr class="${x.market === best ? 'best' : ''}"><td>${esc(x.market)}${x.market === best ? ' ★' : ''}<div class="muted">${esc([x.district, x.variety].filter(Boolean).join(' · '))}</div></td><td class="num">${rs(x.modal)}</td><td class="num">${rs(x.min)}–${rs(x.max)}</td><td class="nw">${esc(day(x.arrival_date))}</td></tr>`).join('');
-  $('#mandis').innerHTML = rows
-    ? `<tr><th>Mandi</th><th class="num">Modal</th><th class="num">Range</th><th>Date</th></tr>${rows}`
-    : '<tr><td class="muted">No onion prices reported yet today for this state. Agmarknet fills in during the day; try again after about 11:00.</td></tr>';
-
-  const w = r.weather || [];
-  $('#wx').innerHTML = w.length
-    ? `<tr><th>Day</th><th class="num">°C</th><th class="num">Rain</th><th class="num">Humid.</th><th class="num">Wind</th></tr>` +
-      w.map((d) => `<tr><td class="nw">${esc(day(d.date))}</td><td class="num nw">${Math.round(d.tmin_c)}–${Math.round(d.tmax_c)}</td><td class="num nw">${esc(d.rain_mm)} mm${d.rain_prob_pct != null ? ' · ' + esc(d.rain_prob_pct) + '%' : ''}</td><td class="num">${d.rh_max_pct != null ? esc(d.rh_max_pct) + '%' : '-'}</td><td class="num nw">${esc(d.wind_max_ms)} m/s</td></tr>`).join('')
-    : '<tr><td class="muted">Weather forecast unavailable.</td></tr>';
+// ---------- results ----------
+const ICON = { SELL: '💰', SELL_PART: '⚖️', HOLD: '🏚️', PROTECT_CROP: '🌱', INFO: '📊' };
+function dayLabel(n) { return n === 0 ? tt('today') : n === 1 ? tt('yesterday') : tt('days_ago', { n }); }
+function fmtDate(iso, opts) { try { return new Intl.DateTimeFormat(`${lang}-IN`, opts).format(new Date(`${iso}T12:00:00+05:30`)); } catch (e) { return iso; } }
+function steps(text) {
+  const parts = String(text || '').split(/\s*(?=(?:^|\s)\d{1,2}[.)]\s)/).map((s) => s.trim()).filter(Boolean);
+  return parts.length > 1 ? `<ol class="steps">${parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>` : `<p>${esc(text)}</p>`;
 }
 
-init();
+function render(d) {
+  const a = d.advice || {};
+  const out = [];
+  // advice
+  const facts = [];
+  if (a.best_mandi) facts.push([tt('best_mandi'), esc(a.best_mandi)]);
+  if (a.sell_qty_tonnes > 0) facts.push([tt('sell_now_qty'), `${a.sell_qty_tonnes} ${tt('tonne')}`]);
+  if (a.hold_until_months > 0) facts.push([tt('keep_up_to'), `${a.hold_until_months} ${tt('months')}`]);
+  if (a.target_price_rs_qtl > 0 && a.action !== 'SELL') facts.push([tt('target_price'), `${rs(a.target_price_rs_qtl)} / ${tt('quintal')}`]);
+  out.push(`<section class="card advice ${esc(a.action)}">
+    <div style="display:flex;justify-content:space-between;gap:.5rem;align-items:center;flex-wrap:wrap">
+      <span class="badge ${esc(a.action)}">${ICON[a.action] || ''} ${esc(tt(`a_${a.action}`))}</span>
+      <button type="button" class="btn soft small" id="speak">🔊 <span>${esc(tt('listen'))}</span></button>
+    </div>
+    <div class="headline">${esc(a.headline)}</div>
+    ${steps(a.advice)}
+    ${facts.length ? `<div class="facts">${facts.map(([k, v]) => `<div class="fact"><small>${esc(k)}</small><b>${v}</b></div>`).join('')}</div>` : ''}
+    ${a.storage_tip ? `<div class="tipbox"><b>💡 ${esc(tt('tip'))}:</b> ${esc(a.storage_tip)}</div>` : ''}
+    <div class="meta">${esc(tt('your_place'))}: ${esc(d.place.label || [d.place.village, d.place.mandal, d.place.district, d.place.state].filter(Boolean).join(', '))} · ${esc(fmtDate(d.date, { day: 'numeric', month: 'long', year: 'numeric' }))}</div>
+  </section>`);
+
+  // mandis
+  const ms = d.mandis || [];
+  const trend = d.state_trend || [];
+  let mandiHtml = '';
+  if (!ms.length) mandiHtml = `<p>${esc(tt('no_mandis'))}</p>`;
+  ms.forEach((m, i) => {
+    const ch = m.change_7d_pct;
+    const chip = ch === null || ch === undefined ? '' : `<span class="chip ${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch > 0 ? '▲' : ch < 0 ? '▼' : '•'} ${Math.abs(ch)}% ${esc(tt('in_7_days'))}</span>`;
+    const where = [m.taluka, m.district, m.state !== d.place.state ? m.state : ''].filter(Boolean).join(', ');
+    const dist = m.distance_km === null || m.distance_km === undefined ? '' : ` · ${m.approx_distance ? `${esc(tt('about'))} ` : ''}${m.distance_km} ${esc(tt('km'))}`;
+    mandiHtml += `<div class="mandi ${m.market === d.best_mandi || m.market === a.best_mandi ? 'best' : ''} ${i >= 6 ? 'more hidden' : ''}">
+      <div class="top">
+        <div><div class="name">${esc(m.market)}</div><div class="where">📍 ${esc(where)}${dist}</div></div>
+        <div class="price"><b>${rs(m.modal)}</b><small>${esc(tt('per_qtl'))}</small><br><small><b style="display:inline;font-size:.95rem">${rs(m.per_tonne)}</b> ${esc(tt('per_tonne'))}</small></div>
+      </div>
+      <div class="chips">
+        ${m.market === a.best_mandi ? `<span class="star">⭐ ${esc(tt('best_mandi'))}</span>` : ''}
+        <span class="chip ${m.days_old === 0 ? 'fresh' : m.days_old > 2 ? 'old' : ''}">🗓️ ${esc(dayLabel(m.days_old))}</span>
+        ${chip}
+        <span class="chip">${esc(tt('range'))}: ${rs(m.min)}–${rs(m.max)}</span>
+        <a class="btn soft small mapbtn" href="${esc(m.maps_url)}" target="_blank" rel="noopener">🗺️ ${esc(tt('directions'))}</a>
+      </div>
+    </div>`;
+  });
+  if (ms.length > 6) mandiHtml += `<button type="button" class="btn soft small" id="moreMandis">${esc(tt('show_more'))} (${ms.length - 6})</button>`;
+  let avg = '';
+  if (trend.length >= 2) {
+    const max = Math.max(...trend.map((x) => x.avg_modal));
+    const last = trend[trend.length - 1].avg_modal;
+    const first = trend[0].avg_modal;
+    const pct = Math.round(((last - first) / first) * 1000) / 10;
+    avg = `<div class="meta" style="margin-top:.9rem"><b>${esc(tt('state_avg'))} (${esc(d.place.state)}):</b> ${rs(last)} / ${esc(tt('quintal'))} · ${pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} ${Math.abs(pct)}% ${esc(tt('in_7_days'))}</div>
+      <div class="avg" aria-hidden="true">${trend.map((x) => `<div title="${esc(x.date)}: ${rs(x.avg_modal)}" style="height:${Math.max(8, Math.round((x.avg_modal / max) * 100))}%"></div>`).join('')}</div>`;
+  }
+  out.push(`<section class="card"><h2>🏪 ${esc(tt('nearby_mandis'))}</h2>${mandiHtml}${avg}</section>`);
+
+  // storage
+  const s = d.storage;
+  if (s) {
+    const pct = Math.min(100, Math.round((s.months_stored / Math.max(s.safe_months_total, 0.1)) * 100));
+    const rows = (s.scenarios || []).map((x) => `<tr><td>${x.months} ${esc(tt('months'))}</td><td>${x.qty_left_tonnes} ${esc(tt('tonne'))} <small>(−${x.loss_pct}%)</small></td><td>${x.break_even_rs_qtl ? `${rs(x.break_even_rs_qtl)}` : '–'}</td></tr>`).join('');
+    out.push(`<section class="card"><h2>🏚️ ${esc(tt('storage_planner'))}</h2>
+      <div class="status ${esc(s.status)}">${esc(tt(`st_${s.status}`))}</div>
+      <div class="facts">
+        <div class="fact"><small>${esc(tt('safe_total'))}</small><b>${s.safe_months_total} ${esc(tt('months'))}</b></div>
+        <div class="fact"><small>${esc(tt('already_stored'))}</small><b>${s.months_stored} ${esc(tt('months'))}</b></div>
+        <div class="fact"><small>${esc(tt('can_keep'))}</small><b>${s.months_left} ${esc(tt('months'))}</b></div>
+        <div class="fact"><small>${esc(tt('loss_month'))}</small><b>${s.monthly_loss_pct}%</b></div>
+      </div>
+      <div class="meter" role="img" aria-label="${pct}%"><div style="width:${pct}%"></div></div>
+      ${rows ? `<table><thead><tr><th>${esc(tt('if_you_wait'))}</th><th>${esc(tt('onion_left'))}</th><th>${esc(tt('price_needed'))} (${esc(tt('per_qtl'))})</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+      <p class="meta">${esc(tt('approx_note'))}</p>
+    </section>`);
+  }
+
+  // weather
+  if ((d.weather || []).length) {
+    const icon = (w) => (w.rain_mm >= 5 || w.rain_prob_pct >= 70 ? '🌧️' : w.rain_mm >= 1 || w.rain_prob_pct >= 40 ? '🌦️' : (w.rh_avg_pct ?? 0) >= 80 ? '☁️' : '☀️');
+    out.push(`<section class="card"><h2>🌤️ ${esc(tt('weather'))}</h2><div class="wx">${d.weather.map((w) => `<div><span class="d">${esc(fmtDate(w.date, { weekday: 'short' }))}</span><b>${icon(w)}</b>${Math.round(w.tmax_c)}° / ${Math.round(w.tmin_c)}°<br>💧 ${w.rain_mm} mm<br><small>${esc(tt('humidity'))} ${w.rh_avg_pct ?? '–'}%</small></div>`).join('')}</div></section>`);
+  }
+
+  // notes
+  const notes = (d.notes || []).map((n) => tt(n)).filter(Boolean);
+  if (notes.length) out.push(`<section class="card">${notes.map((n) => `<div class="msg info">ℹ️ ${esc(n)}</div>`).join('')}</section>`);
+  out.push(`<button type="button" class="btn soft" id="again" style="width:100%">↩️ ${esc(tt('check_again'))}</button>`);
+
+  $('#results').innerHTML = out.join('');
+  const more = $('#moreMandis');
+  if (more) more.onclick = () => { $$('.mandi.more').forEach((x) => x.classList.remove('hidden')); more.remove(); };
+  $('#again').onclick = () => form.scrollIntoView({ behavior: 'smooth' });
+  setupSpeech(a, d);
+}
+
+// ---------- read aloud ----------
+function setupSpeech(a, d) {
+  const b = $('#speak');
+  if (!b) return;
+  if (!('speechSynthesis' in window)) { b.remove(); return; }
+  const code = `${d.lang || lang}-IN`;
+  b.onclick = () => {
+    if (speechSynthesis.speaking) { speechSynthesis.cancel(); b.lastElementChild.textContent = tt('listen'); return; }
+    const u = new SpeechSynthesisUtterance([a.headline, a.advice, a.storage_tip].filter(Boolean).join('. ').replace(/₹/g, ''));
+    u.lang = code;
+    const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-').toLowerCase().startsWith((d.lang || lang).toLowerCase()));
+    if (v) u.voice = v;
+    u.rate = 0.9;
+    u.onend = () => { b.lastElementChild.textContent = tt('listen'); };
+    b.lastElementChild.textContent = tt('stop');
+    speechSynthesis.speak(u);
+  };
+}
+
+// ---------- start ----------
+(async function start() {
+  try {
+    const r = await fetch('/api/advice');
+    META = await r.json();
+    $('#pwWrap').classList.toggle('hidden', !META.password_required);
+  } catch (e) { /* page still works if the API answers later */ }
+  fillStates();
+  restore();
+  if (!form.state.value) {
+    const pref = (navigator.language || 'en').slice(0, 2);
+    lang = T[pref] ? pref : 'en';
+  }
+  showStatusBoxes();
+  applyLang();
+})();
 </script>
 </body>
 </html>
