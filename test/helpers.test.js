@@ -123,6 +123,16 @@ test('buildAiRequest builds Gemini by default and Claude on request', () => {
   assert.equal(c.messages[0].content, 'hi');
 });
 
+test('summarizeMandis ignores data-entry errors like Rs 10/qtl', () => {
+  const rec = (market, variety, modal) => ({ state: 'Maharashtra', district: 'Pune', market, commodity: 'Onion', variety, arrival_date: '21/12/2026', min_price: modal, max_price: modal, modal_price: modal });
+  const live = [rec('APMC Pune', 'Local', 2100), rec('Pune(Pimpri) ', 'Local', 2300), rec('APMC Pune', 'Other', 10), rec('APMC Mumbai', 'Other', 850)];
+  const r = H.summarizeMandis(live, [], 'Maharashtra');
+  assert.equal(r.markets.find((m) => m.market === 'APMC Pune').modal, 2100);
+  assert.equal(r.best.market, 'Pune(Pimpri)');
+  assert.ok(r.markets.some((m) => m.market === 'APMC Mumbai'), 'low but plausible price kept');
+  assert.equal(H.summarizeMandis([rec('X', 'Red', 60)], [], '').markets.length, 0, 'under Rs 100/qtl dropped');
+});
+
 test('toTemplateText strips newlines and enforces length', () => {
   const t = H.toTemplateText('पहली लाइन\nदूसरी\t\tलाइन     अंत');
   assert.ok(!/[\n\t]/.test(t));

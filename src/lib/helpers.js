@@ -84,11 +84,12 @@ function pick(r, ...keys) {
 
 /**
  * Latest price per watched mandi. When a mandi reports several varieties on the
- * same day, the modal prices are averaged. Prices are Rs per quintal.
+ * same day, the modal prices are averaged. Implausible prices are ignored.
+ * Prices are Rs per quintal.
  */
 function summarizeMandis(records, mandis, state) {
   const watched = (mandis || []).map((m) => m.toLowerCase());
-  const latest = {};
+  const rows = [];
   for (const r of records || []) {
     const commodity = String(pick(r, 'commodity', 'Commodity') || '');
     if (!/onion/i.test(commodity)) continue;
@@ -96,11 +97,10 @@ function summarizeMandis(records, mandis, state) {
     if (state && rState && rState.toLowerCase() !== state.toLowerCase()) continue;
     const market = String(pick(r, 'market', 'Market') || '').trim();
     if (!market) continue;
-    if (watched.length && !watched.some((w) => market.toLowerCase().includes(w))) continue;
     const date = toISODate(pick(r, 'arrival_date', 'Arrival_Date'));
     const modal = num(pick(r, 'modal_price', 'Modal_Price', 'Modal_x0020_Price'));
     if (!date || !modal) continue;
-    const row = {
+    rows.push({
       market,
       district: pick(r, 'district', 'District') || '',
       arrival_date: date,
@@ -109,11 +109,21 @@ function summarizeMandis(records, mandis, state) {
       max: num(pick(r, 'max_price', 'Max_Price', 'Max_x0020_Price')),
       modal,
       _n: 1,
-    };
-    const cur = latest[market];
-    if (!cur || date > cur.arrival_date) latest[market] = row;
-    else if (date === cur.arrival_date) {
-      cur.modal = Math.round((cur.modal * cur._n + modal) / (cur._n + 1));
+    });
+  }
+  // Agmarknet has data-entry errors (e.g. Rs 10/qtl). Drop prices under
+  // Rs 100/qtl, and, with 3+ records, under a fifth of the median.
+  const sorted = rows.map((x) => x.modal).sort((a, b) => a - b);
+  const median = sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : 0;
+  const floor = Math.max(100, sorted.length >= 3 ? median / 5 : 0);
+  const latest = {};
+  for (const row of rows) {
+    if (row.modal < floor) continue;
+    if (watched.length && !watched.some((w) => row.market.toLowerCase().includes(w))) continue;
+    const cur = latest[row.market];
+    if (!cur || row.arrival_date > cur.arrival_date) latest[row.market] = row;
+    else if (row.arrival_date === cur.arrival_date) {
+      cur.modal = Math.round((cur.modal * cur._n + row.modal) / (cur._n + 1));
       cur.min = Math.min(cur.min || row.min, row.min || cur.min);
       cur.max = Math.max(cur.max, row.max);
       cur._n += 1;
