@@ -443,7 +443,7 @@ function render(d) {
     avg = `<div class="meta" style="margin-top:.9rem"><b>${esc(tt('state_avg'))} (${esc(d.place.state)}):</b> ${rs(last)} / ${esc(tt('quintal'))} · ${pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} ${Math.abs(pct)}% ${esc(tt('in_7_days'))}</div>
       <div class="avg" aria-hidden="true">${trend.map((x) => `<div title="${esc(x.date)}: ${rs(x.avg_modal)}" style="height:${Math.max(8, Math.round((x.avg_modal / max) * 100))}%"></div>`).join('')}</div>`;
   }
-  out.push(`<section class="card"><h2>🏪 ${esc(tt('nearby_mandis'))}</h2>${mandiHtml}${avg}</section>`);
+  out.push(`<section class="card"><h2>🏪 ${esc(tt('nearby_mandis'))}</h2>${mandiHtml}${avg}<div class="chips" style="margin-top:.8rem"><span class="meta" style="margin:0">ℹ️ ${esc(tt('src_note'))}</span><a class="btn soft small" href="https://enam.gov.in/dashboard/live_price" target="_blank" rel="noopener">📈 ${esc(tt('enam_link'))}</a></div></section>`);
 
   // storage
   const s = d.storage;
