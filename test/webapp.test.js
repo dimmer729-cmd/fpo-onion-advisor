@@ -295,3 +295,49 @@ test('IMD data reaches the AI and the page; failures add a note', async () => {
   assert.equal(r2.imd, null);
   assert.ok(r2.notes.includes('n_imd_error'));
 });
+
+test('eNAM: off by default; when on, trades are matched to mandis by name', async () => {
+  const E = require('../server/enam');
+  E._clear();
+  assert.equal(await E.enam({}).trades('Maharashtra', NOW), null, 'off without ENAM_ENABLED');
+  assert.deepEqual(E.keys('Junnar(Narayangaon) '), ['junnar', 'narayangaon']);
+  assert.deepEqual(E.keys('APMC Lasalgaon'), ['lasalgaon']);
+  assert.equal(E.perQuintal(25, 'Kg'), 2500);
+  assert.equal(E.perQuintal(20000, 'Ton'), 2000);
+  const calls = [];
+  const fetchImpl = async (u, o) => {
+    calls.push([u, o.method || 'GET', o.body, o.headers]);
+    if (u.endsWith('dashboard/trade-data')) return new Response('<html>', { status: 200, headers: { 'set-cookie': 'ci_session=abc; path=/' } });
+    return new Response(JSON.stringify({ status: 200, data: [
+      { state: 'MAHARASHTRA', apmc: 'LASALGAON', commodity: 'ONION', min_price: '1500', modal_price: '2050', max_price: '2400', commodity_arrivals: '12000', commodity_traded: '11500', created_at: '2026-12-21', Commodity_Uom: 'Qui' },
+      { state: 'MAHARASHTRA', apmc: 'LASALGAON', commodity: 'ONION', min_price: '1400', modal_price: '1900', max_price: '2300', created_at: '2026-12-19', Commodity_Uom: 'Qui' },
+      { state: 'MAHARASHTRA', apmc: 'NARAYANGAON', commodity: 'ONION', min_price: '20', modal_price: '24', max_price: '30', created_at: '2026-12-21', Commodity_Uom: 'Kg' },
+    ] }), { status: 200 });
+  };
+  const rows = await E.enam({ ENAM_ENABLED: '1' }, fetchImpl).trades('Maharashtra', NOW);
+  const post = calls.find((c) => c[1] === 'POST');
+  assert.match(post[0], /Ajax_ctrl\/trade_data_list$/);
+  assert.match(post[2], /stateName=MAHARASHTRA/);
+  assert.match(post[2], /commodityName=ONION/);
+  assert.equal(post[3].cookie, 'ci_session=abc');
+  assert.equal(rows.length, 2, 'latest row per APMC');
+  const mandis = [{ market: 'APMC Lasalgaon' }, { market: 'Junnar(Narayangaon)' }, { market: 'APMC Pune' }];
+  assert.equal(E.attach(mandis, rows), 2);
+  assert.deepEqual(mandis[0].enam, { modal: 2050, min: 1500, max: 2400, date: '2026-12-21', arrivals_qtl: 12000, traded_qtl: 11500, apmc: 'LASALGAON' });
+  assert.equal(mandis[1].enam.modal, 2400, 'Rs/kg → Rs/quintal');
+  assert.equal(mandis[2].enam, undefined);
+  // eNAM failing (as it does today from outside its own page) is only a note
+  E._clear();
+  await assert.rejects(E.enam({ ENAM_ENABLED: '1' }, async () => new Response('', { status: 500 })).trades('Maharashtra', NOW), /eNAM: HTTP 500/);
+});
+
+test('eNAM prices reach the page and the AI; failures add a note', async () => {
+  const svc = fakeSvc();
+  const fakeEnam = { trades: async () => [{ apmc: 'LASALGAON', modal: 2050, min: 1500, max: 2400, date: day(1), arrivals_qtl: 100, traded_qtl: 90 }] };
+  const r = await run(STORED, { svc, enam: fakeEnam });
+  assert.equal(r.mandis[0].enam.modal, 2050);
+  assert.equal(aiInput(svc.calls.ai[0]).nearby_mandis[0].enam_modal_rs_qtl, 2050);
+  const r2 = await run(STORED, { enam: { trades: async () => { throw new Error('eNAM: HTTP 500'); } } });
+  assert.ok(r2.notes.includes('n_enam_error'));
+  assert.equal(r2.mandis[0].enam, null);
+});

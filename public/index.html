@@ -83,6 +83,7 @@
   .chip { font-size:.82rem; padding:.15rem .55rem; border-radius:999px; background:#eef1ef; color:var(--muted); }
   .chip.fresh { background:var(--green2); color:var(--green); font-weight:700; }
   .chip.old { background:#fdf2e3; color:var(--amber); }
+  .chip.enam { background:#eef4fb; color:var(--blue); }
   .chip.up { color:var(--green); font-weight:700; } .chip.down { color:var(--red); font-weight:700; }
   .star { background:var(--green); color:#fff; font-size:.8rem; font-weight:700; padding:.1rem .5rem; border-radius:999px; }
   .mapbtn { margin-left:auto; }
@@ -438,6 +439,7 @@ function render(d) {
         <span class="chip ${m.days_old === 0 ? 'fresh' : m.days_old > 2 ? 'old' : ''}">🗓️ ${esc(dayLabel(m.days_old))}</span>
         ${chip}
         <span class="chip">${esc(tt('range'))}: ${rs(m.min)}–${rs(m.max)}</span>
+        ${m.enam ? `<span class="chip enam">🔗 ${esc(tt('enam_price'))}: <b>${rs(m.enam.modal)}</b> / ${esc(tt('quintal'))} · ${esc(fmtDate(m.enam.date, { day: 'numeric', month: 'short' }))}${m.enam.traded_qtl ? ` · ${esc(tt('traded'))} ${m.enam.traded_qtl.toLocaleString('en-IN')} ${esc(tt('quintal'))}` : ''}</span>` : ''}
         <a class="btn soft small mapbtn" href="${esc(m.maps_url)}" target="_blank" rel="noopener">🗺️ ${esc(tt('directions'))}</a>
       </div>
     </div>`;

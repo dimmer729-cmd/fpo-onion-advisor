@@ -8,6 +8,7 @@ const { loadConfig } = require('./config');
 const { services } = require('./services');
 const { market: marketApi } = require('./market');
 const { imd: imdApi } = require('./imd');
+const { enam: enamApi, attach: attachEnam } = require('./enam');
 const { geo: geoApi, distanceKm } = require('./geo');
 const { storagePlan, seasonFromMonth, SEASONS, TYPES, CONDITIONS } = require('./storage');
 const { STATES, LANGUAGES, NEIGHBOURS, findState } = require('./states');
@@ -206,6 +207,7 @@ async function getAdvice(raw, o = {}) {
   const g = deps.geo || geoApi();
   const mkt = deps.market || marketApi(env);
   const imdSvc = deps.imd || imdApi(env);
+  const enamSvc = deps.enam || enamApi(env);
   const notes = [];
 
   // Fill the place from the PIN code when the farmer left fields empty.
@@ -218,6 +220,7 @@ async function getAdvice(raw, o = {}) {
     }
   }
 
+  const enamP = enamSvc.trades(p.state, nowMs).catch((e) => ({ error: e.message }));
   const [prices, here] = await Promise.all([
     mkt.prices(p.state, nowMs).catch((e) => ({ error: e.message, mandis: [], trend: [] })),
     g.locate(p).catch(() => null),
@@ -238,6 +241,9 @@ async function getAdvice(raw, o = {}) {
       .sort((a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9));
   }
   const wx = await wxP;
+  const enamRows = await enamP;
+  if (enamRows && enamRows.error) { notes.push('n_enam_error'); console.warn(enamRows.error); }
+  else attachEnam(mandis, enamRows);
   let imdData = await imdP;
   if (imdData && imdData.error) { notes.push('n_imd_error'); imdData = null; }
   const weather = wx && !wx.error ? H.dailyForecast(wx, nowMs) : [];
@@ -278,7 +284,7 @@ async function getAdvice(raw, o = {}) {
       ...(input.field ? { crop_stage: crop.stage, days_after_transplant: crop.days_after_transplant, land_acres: input.field.land_acres } : {}),
     },
     location: { village: p.village, mandal: p.mandal, district: p.district, state: p.state },
-    nearby_mandis: near.map((m) => ({ name: m.market, district: m.district, state: m.state, distance_km: m.distance_km, approx_distance: m.approx_distance, modal_rs_qtl: m.modal, min_rs_qtl: m.min, max_rs_qtl: m.max, price_date: m.price_date, days_old: m.days_old, change_7d_pct: m.change_7d_pct })),
+    nearby_mandis: near.map((m) => ({ name: m.market, district: m.district, state: m.state, distance_km: m.distance_km, approx_distance: m.approx_distance, modal_rs_qtl: m.modal, min_rs_qtl: m.min, max_rs_qtl: m.max, price_date: m.price_date, days_old: m.days_old, change_7d_pct: m.change_7d_pct, ...(m.enam ? { enam_modal_rs_qtl: m.enam.modal, enam_date: m.enam.date, enam_traded_qtl: m.enam.traded_qtl } : {}) })),
     suggested_best_mandi_after_transport: best ? best.market : null,
     state_trend: trend.map((x) => ({ date: x.date, avg_rs_qtl: x.avg_modal })),
     storage,
@@ -328,6 +334,7 @@ async function getAdvice(raw, o = {}) {
       change_7d_pct: m.change_7d_pct,
       varieties: m.varieties,
       maps_url: mapsUrl(m),
+      enam: m.enam || null,
     })),
     state_trend: trend,
     storage,
