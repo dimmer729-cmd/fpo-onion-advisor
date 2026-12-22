@@ -2,6 +2,7 @@
 // (never values). The WhatsApp features are optional and reported separately.
 import config from '../server/config.js';
 import web from '../server/vercel.js';
+import imd from '../server/imd.js';
 
 export default {
   async fetch() {
@@ -14,6 +15,7 @@ export default {
       problems,
       ai: s.AI_PROVIDER === 'claude' ? `claude (${s.CLAUDE_MODEL})` : `gemini (${s.GEMINI_MODEL})`,
       weather: s.WEATHER_PROVIDER,
+      imd: imd.configured(process.env) ? 'configured' : 'not set up (needs IMD_API_KEY and IMD_TOKEN)',
       password_protected: !!process.env.APP_PASSWORD,
       whatsapp_features: wa.length ? 'not set up (optional)' : 'configured',
     }, problems.length ? 503 : 200);

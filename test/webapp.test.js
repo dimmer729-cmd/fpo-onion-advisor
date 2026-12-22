@@ -249,3 +249,49 @@ test('/api/advice and /api/place: states, password, bad input', async () => {
     Object.assign(process.env, saved);
   }
 });
+
+test('IMD: warnings, district rain and nearest station from the documented formats', async () => {
+  const { imd, configured, _clear } = require('../server/imd');
+  _clear();
+  assert.equal(configured({}), false);
+  assert.equal(await imd({}).forPlace({ district: 'Nashik', state: 'Maharashtra' }, P.Nashik), null, 'no keys → no IMD');
+  const seen = [];
+  const body = {
+    districtwarning: [{ Obj_id: '1', Date: '2026-12-22', District: 'NASHIK', Day_1: '1', Day_2: '2,4', Day_3: '5', Day_4: '1', Day_5: '1', Day1_Color: '4', Day2_Color: '2', Day3_Color: '1', Day4_Color: '4', Day5_Color: '4' }],
+    state_district_rainfall_forecast: [{ date_obs: '2026-12-22', Obj_id: '1', District: 'NASHIK', State: 'MAHARASHTRA', day1_distribution: 'Dry', day2_distribution: 'Scattered', day3_distribution: 'Fairly Widespread', day4_distribution: 'Dry', day5_distribution: 'Dry' }],
+    cityforecastloc: { data: [
+      { Station_Name: 'Nashik ', Latitude: '20.0', Longitude: '73.79', Date: '2026-12-22', Past_24_hrs_Rainfall: '0', Todays_Forecast_Max_Temp: '29', Todays_Forecast_Min_temp: '14', Todays_Forecast: 'Mainly Clear sky', Day_2_Max_Temp: '30', Day_2_Min_temp: '15', Day_2_Forecast: 'Thunderstorm with rain' },
+      { Station_Name: 'Pune', Latitude: '18.52', Longitude: '73.85' },
+    ] },
+  };
+  const fetchImpl = async (u, o) => {
+    seen.push(o.headers);
+    const k = u.split('/v1/')[1];
+    return new Response(JSON.stringify(body[k]), { status: 200 });
+  };
+  const r = await imd({ IMD_API_KEY: 'key', IMD_TOKEN: 'tok' }, fetchImpl).forPlace({ district: 'Nashik', state: 'Maharashtra' }, P.Lasalgaon, NOW);
+  assert.equal(seen[0]['x-api-key'], 'key');
+  assert.equal(seen[0].authorization, 'Bearer tok');
+  assert.deepEqual(r.warnings.days[1], { day: 2, warnings: ['HEAVY_RAIN', 'THUNDERSTORM'], color: 'ORANGE' });
+  assert.deepEqual(r.warnings.days[2].warnings, ['HAILSTORM']);
+  assert.equal(r.warnings.days[0].warnings.length, 0, 'code 1 = no warning');
+  assert.equal(r.rainfall.days[1].distribution, 'Scattered');
+  assert.equal(r.station.station, 'Nashik');
+  assert.equal(r.station.days.length, 7);
+  assert.deepEqual(r.station.days[1], { tmax_c: 30, tmin_c: 15, forecast: 'Thunderstorm with rain' });
+  // far from any station → no station forecast; an IMD error is not fatal
+  _clear();
+  const r2 = await imd({ IMD_API_KEY: 'k', IMD_TOKEN: 't' }, async (u) => (u.includes('cityforecastloc') ? new Response(JSON.stringify(body.cityforecastloc), { status: 200 }) : new Response('{"error":"Invalid token"}', { status: 401 }))).forPlace({ district: 'Nashik', state: 'Maharashtra' }, P.Kurnool, NOW);
+  assert.match(r2.error, /Invalid token/);
+});
+
+test('IMD data reaches the AI and the page; failures add a note', async () => {
+  const svc = fakeSvc();
+  const fakeImd = { forPlace: async () => ({ warnings: { district: 'NASHIK', days: [{ day: 1, warnings: ['HAILSTORM'], color: 'RED' }] }, rainfall: null, station: null }) };
+  const r = await run(STORED, { svc, imd: fakeImd });
+  assert.equal(r.imd.warnings.days[0].warnings[0], 'HAILSTORM');
+  assert.equal(aiInput(svc.calls.ai[0]).imd_official.warnings.days[0].color, 'RED');
+  const r2 = await run(STORED, { imd: { forPlace: async () => ({ error: 'IMD down' }) } });
+  assert.equal(r2.imd, null);
+  assert.ok(r2.notes.includes('n_imd_error'));
+});

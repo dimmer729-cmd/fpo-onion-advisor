@@ -7,6 +7,7 @@ const { WEB_PROMPT, WEB_SCHEMA } = require('./generated');
 const { loadConfig } = require('./config');
 const { services } = require('./services');
 const { market: marketApi } = require('./market');
+const { imd: imdApi } = require('./imd');
 const { geo: geoApi, distanceKm } = require('./geo');
 const { storagePlan, seasonFromMonth, SEASONS, TYPES, CONDITIONS } = require('./storage');
 const { STATES, LANGUAGES, NEIGHBOURS, findState } = require('./states');
@@ -204,6 +205,7 @@ async function getAdvice(raw, o = {}) {
   const svc = deps.svc || services(env);
   const g = deps.geo || geoApi();
   const mkt = deps.market || marketApi(env);
+  const imdSvc = deps.imd || imdApi(env);
   const notes = [];
 
   // Fill the place from the PIN code when the farmer left fields empty.
@@ -225,6 +227,7 @@ async function getAdvice(raw, o = {}) {
   else if (here.precision === 'district') notes.push('n_place_district');
 
   const wxP = here ? weatherFor(svc, cfg, here, nowMs) : Promise.resolve(null);
+  const imdP = imdSvc.forPlace(p, here, nowMs).catch((e) => ({ error: e.message }));
   let mandis = await nearbyMandis(prices.mandis || [], here, g);
   // Near a state border the closest mandis can be in the next state.
   const closeBy = (list) => list.filter((m) => m.distance_km !== null && m.distance_km <= NEAR_KM).length;
@@ -235,6 +238,8 @@ async function getAdvice(raw, o = {}) {
       .sort((a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9));
   }
   const wx = await wxP;
+  let imdData = await imdP;
+  if (imdData && imdData.error) { notes.push('n_imd_error'); imdData = null; }
   const weather = wx && !wx.error ? H.dailyForecast(wx, nowMs) : [];
   if (here && !weather.length) notes.push('n_weather_error');
   const today = H.todayIST(nowMs);
@@ -278,6 +283,7 @@ async function getAdvice(raw, o = {}) {
     state_trend: trend.map((x) => ({ date: x.date, avg_rs_qtl: x.avg_modal })),
     storage,
     weather_5day: weather,
+    ...(imdData ? { imd_official: imdData } : {}),
     output_language: `${lang.name} (${lang.native})`,
   };
 
@@ -327,6 +333,7 @@ async function getAdvice(raw, o = {}) {
     storage,
     crop,
     weather,
+    imd: imdData,
     notes,
   };
 }

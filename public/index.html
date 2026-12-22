@@ -100,6 +100,14 @@
   .wx div { background:var(--bg); border-radius:10px; padding:.5rem .2rem; font-size:.85rem; min-width:0; }
   .wx b { display:block; font-size:1.5rem; }
   .wx .d { font-weight:700; overflow-wrap:anywhere; }
+  .sub { font-size:1rem; margin:.9rem 0 .45rem; }
+  .warn { padding:.5rem .7rem; border-radius:9px; margin:.35rem 0; border-left:5px solid; }
+  .warn.RED { background:#fdecea; border-color:#d32f2f; } .warn.ORANGE { background:#fff1e0; border-color:#ef8a00; } .warn.YELLOW { background:#fffbe0; border-color:#e0c000; } .warn.GREEN { background:var(--green2); border-color:#3aa564; }
+  .wx7 { display:grid; grid-template-columns:repeat(7,1fr); gap:.25rem; text-align:center; }
+  .wx7 div { background:var(--bg); border-radius:9px; padding:.4rem .1rem; font-size:.78rem; min-width:0; }
+  .wx7 b { display:block; font-size:1.25rem; }
+  .wx small { overflow-wrap:anywhere; }
+  .wx .d, .wx7 .d { display:block; }
   footer { text-align:center; color:var(--muted); font-size:.82rem; padding:0 1rem 2rem; max-width:760px; margin:0 auto; }
 </style>
 </head>
@@ -381,6 +389,7 @@ form.addEventListener('submit', async (e) => {
 
 // ---------- results ----------
 const ICON = { SELL: '💰', SELL_PART: '⚖️', HOLD: '🏚️', PROTECT_CROP: '🌱', INFO: '📊' };
+function addDays(iso, n) { return new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400e3).toISOString().slice(0, 10); }
 function dayLabel(n) { return n === 0 ? tt('today') : n === 1 ? tt('yesterday') : tt('days_ago', { n }); }
 function fmtDate(iso, opts) { try { return new Intl.DateTimeFormat(`${lang}-IN-u-nu-latn`, opts).format(new Date(`${iso}T12:00:00+05:30`)); } catch (e) { return iso; } }
 function steps(text) {
@@ -464,10 +473,34 @@ function render(d) {
     </section>`);
   }
 
-  // weather
-  if ((d.weather || []).length) {
-    const icon = (w) => (w.rain_mm >= 5 || w.rain_prob_pct >= 70 ? '🌧️' : w.rain_mm >= 1 || w.rain_prob_pct >= 40 ? '🌦️' : (w.rh_avg_pct ?? 0) >= 80 ? '☁️' : '☀️');
-    out.push(`<section class="card"><h2>🌤️ ${esc(tt('weather'))}</h2><div class="wx">${d.weather.map((w) => `<div><span class="d">${esc(fmtDate(w.date, { weekday: 'short' }))}</span><b>${icon(w)}</b>${Math.round(w.tmax_c)}° / ${Math.round(w.tmin_c)}°<br>💧 ${w.rain_mm} mm<br><small>${esc(tt('humidity'))} ${w.rh_avg_pct ?? '–'}%</small></div>`).join('')}</div></section>`);
+  // weather: IMD (official) first, then the detailed model forecast
+  const im = d.imd || null;
+  if ((d.weather || []).length || im) {
+    let html = '';
+    if (im && im.warnings) {
+      const rank = { RED: 0, ORANGE: 1, YELLOW: 2, GREEN: 3 };
+      const bad = im.warnings.days.filter((x) => x.warnings.length);
+      html += `<h3 class="sub">⚠️ ${esc(tt('imd_warnings'))}</h3>`;
+      html += bad.length
+        ? bad.sort((a, b) => rank[a.color] - rank[b.color] || a.day - b.day).map((x) => `<div class="warn ${esc(x.color)}"><b>${esc(fmtDate(addDays(d.date, x.day - 1), { weekday: 'short', day: 'numeric', month: 'short' }))}</b> ${x.warnings.map((w) => esc(tt(`w_${w}`))).join(', ')}</div>`).join('')
+        : `<div class="warn GREEN">✅ ${esc(tt('no_warning'))}</div>`;
+    }
+    if (im && im.rainfall && im.rainfall.days.some((x) => x.distribution)) {
+      const rd = (t) => { const k = String(t).toUpperCase().replace(/[^A-Z]+/g, '_').replace(/^_|_$/g, ''); return T.en[`rd_${k}`] ? tt(`rd_${k}`) : t; };
+      html += `<h3 class="sub">🌧️ ${esc(tt('imd_rain'))}</h3><div class="wx">${im.rainfall.days.map((x) => `<div><span class="d">${esc(fmtDate(addDays(d.date, x.day - 1), { weekday: 'short' }))}</span><small>${esc(rd(x.distribution) || '–')}</small></div>`).join('')}</div>`;
+    }
+    if (im && im.station) {
+      const st = im.station;
+      const ic = (f) => (/thunder|storm|hail/i.test(f) ? '⛈️' : /heavy|rain|shower|drizzle/i.test(f) ? '🌧️' : /fog|mist|haze/i.test(f) ? '🌫️' : /cloud|overcast/i.test(f) ? '⛅' : '☀️');
+      html += `<h3 class="sub">🏛️ ${esc(tt('imd_station', { station: st.station, km: st.distance_km }))}</h3><div class="wx7">${st.days.map((x, i) => `<div title="${esc(x.forecast)}"><span class="d">${esc(fmtDate(addDays(d.date, i), { weekday: 'short' }))}</span><b>${ic(x.forecast)}</b>${x.tmax_c ?? '–'}° / ${x.tmin_c ?? '–'}°</div>`).join('')}</div>`;
+    }
+    if ((d.weather || []).length) {
+      const icon = (w) => (w.rain_mm >= 5 || w.rain_prob_pct >= 70 ? '🌧️' : w.rain_mm >= 1 || w.rain_prob_pct >= 40 ? '🌦️' : (w.rh_avg_pct ?? 0) >= 80 ? '☁️' : '☀️');
+      if (im) html += `<h3 class="sub">📍 ${esc(tt('your_place'))} · Open-Meteo</h3>`;
+      html += `<div class="wx">${d.weather.map((w) => `<div><span class="d">${esc(fmtDate(w.date, { weekday: 'short' }))}</span><b>${icon(w)}</b>${Math.round(w.tmax_c)}° / ${Math.round(w.tmin_c)}°<br>💧 ${w.rain_mm} mm<br><small>${esc(tt('humidity'))} ${w.rh_avg_pct ?? '–'}%</small></div>`).join('')}</div>`;
+    }
+    html += `<p class="meta">${im ? 'IMD (India Meteorological Department) · ' : ''}Open-Meteo</p>`;
+    out.push(`<section class="card"><h2>🌤️ ${esc(tt('weather'))}</h2>${html}</section>`);
   }
 
   // notes
